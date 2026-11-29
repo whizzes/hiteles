@@ -9,6 +9,12 @@ authors = ["estebanborai <estebanborai@gmail.com>"]
 
 [workspace.dependencies]
 hiteles = { path = "crates/hiteles" }
+hiteles-axum = { path = "crates/hiteles-axum" }
+axum = "0.8"
+cookie = "0.18"
+form_urlencoded = "1"
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
 futures = "0.3.34"
 hmac = "0.13.0"
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }

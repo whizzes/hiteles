@@ -1,0 +1,13 @@
+[package]
+name = "magiclink-axum"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+axum.workspace = true
+tokio = { workspace = true, features = ["net"] }
+
+hiteles = { workspace = true, features = ["testing"] }
+hiteles-axum.workspace = true
