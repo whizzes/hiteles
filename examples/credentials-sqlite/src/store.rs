@@ -257,3 +257,83 @@ impl SessionStore for SqliteStore {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hiteles::testing::conformance;
+
+    fn store() -> SqliteStore {
+        SqliteStore::open(":memory:").unwrap()
+    }
+
+    fn new_id() -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+
+    #[tokio::test]
+    async fn user_store_conforms() {
+        conformance::user_store(&store(), new_id).await;
+    }
+
+    #[tokio::test]
+    async fn session_store_conforms() {
+        conformance::session_store(&store(), new_id).await;
+    }
+
+    #[tokio::test]
+    async fn duplicate_email_is_rejected() {
+        let store = store();
+        store
+            .create_user(User::new(new_id(), "a@example.com"))
+            .await
+            .unwrap();
+        assert!(
+            store
+                .create_user(User::new(new_id(), "a@example.com"))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn deleting_a_user_removes_their_sessions() {
+        let store = store();
+        let user = store
+            .create_user(User::new(new_id(), "a@example.com"))
+            .await
+            .unwrap();
+        store
+            .create_session(Session {
+                session_token: "tok".into(),
+                user_id: user.id.clone(),
+                expires: OffsetDateTime::UNIX_EPOCH,
+            })
+            .await
+            .unwrap();
+
+        store.delete_user(&user.id).await.unwrap();
+
+        assert!(store.delete_session("tok").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn password_hash_is_replaced_and_removed_with_its_user() {
+        let store = store();
+        let user = store
+            .create_user(User::new(new_id(), "alice"))
+            .await
+            .unwrap();
+        assert_eq!(store.password_hash(&user.id).unwrap(), None);
+
+        store.set_password(&user.id, "first").unwrap();
+        store.set_password(&user.id, "second").unwrap();
+        assert_eq!(
+            store.password_hash(&user.id).unwrap().as_deref(),
+            Some("second")
+        );
+
+        store.delete_user(&user.id).await.unwrap();
+        assert_eq!(store.password_hash(&user.id).unwrap(), None);
+    }
+}

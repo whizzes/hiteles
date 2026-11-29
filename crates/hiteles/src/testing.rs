@@ -277,29 +277,48 @@ impl MagicLinkSender for RecordingSender {
 
 /// Checks any store implementation should pass. Each function panics on violation.
 ///
-/// Call them from your adapter's tests with a factory returning a fresh, empty store.
+/// Call them from your adapter's tests. The suite never makes up user ids: pass a
+/// `new_id` generator returning a different id, in your store's format, on every
+/// call. Ids your store cannot represent (say, non-UUIDs for a `UUID` column)
+/// are therefore never sent to it.
+///
+/// ```no_run
+/// # use hiteles::testing::{MemoryStore, conformance};
+/// # async fn demo() {
+/// conformance::run_all(
+///     || async { MemoryStore::new() },
+///     || uuid::Uuid::new_v4().to_string(),
+/// )
+/// .await;
+/// # }
+/// ```
 pub mod conformance {
     use super::*;
+    use std::future::Future;
     use time::Duration;
 
     fn t0() -> OffsetDateTime {
         time::macros::datetime!(2030-01-01 00:00 UTC)
     }
 
-    /// Runs every check below.
-    pub async fn run_all<S, F>(fresh: F)
+    /// Runs every check below, each against its own store from `fresh`.
+    ///
+    /// `fresh` must resolve to an empty store: checks reuse emails and tokens, so
+    /// a database-backed store has to be cleared (or isolated) on each call.
+    pub async fn run_all<S, F, Fut>(fresh: F, mut new_id: impl FnMut() -> String)
     where
         S: UserStore + SessionStore + VerificationTokenStore + AccountStore,
-        F: Fn() -> S,
+        F: Fn() -> Fut,
+        Fut: Future<Output = S>,
     {
-        user_store(&fresh()).await;
-        session_store(&fresh()).await;
-        verification_token_store(&fresh()).await;
-        account_store(&fresh()).await;
+        user_store(&fresh().await, &mut new_id).await;
+        session_store(&fresh().await, &mut new_id).await;
+        verification_token_store(&fresh().await).await;
+        account_store(&fresh().await, &mut new_id).await;
     }
 
     /// `UserStore` contract.
-    pub async fn user_store<S: UserStore>(store: &S) {
+    pub async fn user_store<S: UserStore>(store: &S, mut new_id: impl FnMut() -> String) {
         // Lookup of unknown email / id is "not found", not an error.
         assert!(
             store
@@ -308,15 +327,17 @@ pub mod conformance {
                 .unwrap()
                 .is_none()
         );
-        assert!(store.get_user("nope").await.unwrap().is_none());
+        assert!(store.get_user(&new_id()).await.unwrap().is_none());
+
+        let id = new_id();
 
         let created = store
-            .create_user(User::new("u1", "a@example.com"))
+            .create_user(User::new(id.clone(), "a@example.com"))
             .await
             .unwrap();
-        assert_eq!(created.id, "u1");
+        assert_eq!(created.id, id);
         assert_eq!(
-            store.get_user("u1").await.unwrap().unwrap().email,
+            store.get_user(&id).await.unwrap().unwrap().email,
             "a@example.com"
         );
         assert_eq!(
@@ -326,11 +347,11 @@ pub mod conformance {
                 .unwrap()
                 .unwrap()
                 .id,
-            "u1"
+            id
         );
 
         // Partial update: only the given field changes.
-        let mut upd = UserUpdate::new("u1");
+        let mut upd = UserUpdate::new(id.clone());
         upd.email_verified = Some(t0());
         let updated = store.update_user(upd).await.unwrap();
         assert_eq!(updated.email_verified, Some(t0()));
@@ -338,13 +359,16 @@ pub mod conformance {
         assert_eq!(updated.name, None);
 
         // Deleting is idempotent.
-        store.delete_user("u1").await.unwrap();
-        store.delete_user("u1").await.unwrap();
-        assert!(store.get_user("u1").await.unwrap().is_none());
+        store.delete_user(&id).await.unwrap();
+        store.delete_user(&id).await.unwrap();
+        assert!(store.get_user(&id).await.unwrap().is_none());
     }
 
     /// `SessionStore` contract (needs users, hence the extra bound).
-    pub async fn session_store<S: SessionStore + UserStore>(store: &S) {
+    pub async fn session_store<S: SessionStore + UserStore>(
+        store: &S,
+        mut new_id: impl FnMut() -> String,
+    ) {
         assert!(
             store
                 .get_session_and_user("missing")
@@ -362,13 +386,14 @@ pub mod conformance {
                 .is_none()
         );
 
+        let id = new_id();
         store
-            .create_user(User::new("u1", "a@example.com"))
+            .create_user(User::new(id.clone(), "a@example.com"))
             .await
             .unwrap();
         let session = Session {
             session_token: "tok".into(),
-            user_id: "u1".into(),
+            user_id: id.clone(),
             expires: t0() + Duration::days(1),
         };
         store.create_session(session.clone()).await.unwrap();
@@ -376,7 +401,7 @@ pub mod conformance {
         // Session and user come back together.
         let (s, u) = store.get_session_and_user("tok").await.unwrap().unwrap();
         assert_eq!(s, session);
-        assert_eq!(u.id, "u1");
+        assert_eq!(u.id, id);
 
         let later = t0() + Duration::days(2);
         assert_eq!(
@@ -391,7 +416,7 @@ pub mod conformance {
 
         assert_eq!(
             store.delete_session("tok").await.unwrap().unwrap().user_id,
-            "u1"
+            id
         );
         assert!(store.get_session_and_user("tok").await.unwrap().is_none());
     }
@@ -446,7 +471,10 @@ pub mod conformance {
     }
 
     /// `AccountStore` contract.
-    pub async fn account_store<S: AccountStore + UserStore>(store: &S) {
+    pub async fn account_store<S: AccountStore + UserStore>(
+        store: &S,
+        mut new_id: impl FnMut() -> String,
+    ) {
         assert!(
             store
                 .get_user_by_account("github", "42")
@@ -462,12 +490,13 @@ pub mod conformance {
                 .is_none()
         );
 
+        let id = new_id();
         store
-            .create_user(User::new("u1", "a@example.com"))
+            .create_user(User::new(id.clone(), "a@example.com"))
             .await
             .unwrap();
         let account = Account {
-            user_id: "u1".into(),
+            user_id: id.clone(),
             provider: "github".into(),
             provider_account_id: "42".into(),
             kind: crate::model::AccountKind::Oauth,
@@ -480,7 +509,7 @@ pub mod conformance {
                 .unwrap()
                 .unwrap()
                 .id,
-            "u1"
+            id
         );
         assert_eq!(
             store.unlink_account("github", "42").await.unwrap(),

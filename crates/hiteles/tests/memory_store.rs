@@ -4,7 +4,11 @@ use hiteles::testing::{MemoryStore, conformance};
 
 #[tokio::test]
 async fn memory_store_passes_conformance() {
-    conformance::run_all(MemoryStore::new).await;
+    conformance::run_all(
+        || async { MemoryStore::new() },
+        || uuid::Uuid::new_v4().to_string(),
+    )
+    .await;
 }
 
 #[tokio::test]
