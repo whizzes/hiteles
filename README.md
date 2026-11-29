@@ -70,12 +70,13 @@ Verification tokens are hashed with HMAC-SHA256 (feature `hmac-sha256`, on by de
 
 ## Examples
 
-Runnable CLIs backed by SQLite. Each one shows the traits you implement.
+Runnable apps: two CLIs backed by SQLite and an in-memory web server. Each one shows the traits you implement.
 
 | Example | Shows | Run |
 | --- | --- | --- |
 | [`credentials-sqlite`](examples/credentials-sqlite) | Sign-up and login with Argon2 passwords | `cargo run -p credentials-sqlite -- signup alice 'correct horse battery'` |
 | [`magiclink-sqlite`](examples/magiclink-sqlite) | Magic link printed to the terminal | `cargo run -p magiclink-sqlite -- request alice@example.com` |
+| [`magiclink-axum`](examples/magiclink-axum) | Web server with `hiteles-axum`: magic link, session, protected route | `cargo run -p magiclink-axum` |
 
 ## Project Structure
 
