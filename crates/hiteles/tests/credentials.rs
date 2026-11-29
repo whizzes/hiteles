@@ -210,6 +210,19 @@ async fn hook_deny_blocks_sign_in_and_sees_the_credentials() {
 }
 
 #[tokio::test]
+async fn silent_deny_is_access_denied_for_credentials() {
+    let clock = FixedClock::epoch();
+    let auth = Auth::new(config(&clock), NoStore)
+        .with_hooks(policy(SignInDecision::DenySilently))
+        .with_verifier(TableVerifier::with(alice(), "pw"));
+    let err = auth
+        .sign_in_with_credentials(creds("alice@example.com", "pw"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AuthError::AccessDenied));
+}
+
+#[tokio::test]
 async fn hook_redirect_returns_it_without_a_session() {
     let clock = FixedClock::epoch();
     let store = MemoryStore::new();

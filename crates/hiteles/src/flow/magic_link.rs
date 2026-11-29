@@ -58,11 +58,14 @@ use crate::store::{UserStore, VerificationTokenStore};
 /// Result of [`Auth::request_magic_link`].
 ///
 /// Its shape does not reveal whether a user with that email already exists.
+/// [`Requested`](Self::Requested) is also returned, with nothing sent, when the
+/// sign-in hook answers [`SignInDecision::DenySilently`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MagicLinkOutcome {
-    /// A link was issued and handed to the sender.
+    /// The request was accepted. A link was issued and handed to the sender,
+    /// unless the sign-in hook silently refused it.
     Requested {
-        /// The normalized email the link was issued for.
+        /// The normalized email the link was requested for.
         identifier: String,
         /// When the link stops working.
         expires: OffsetDateTime,
@@ -157,6 +160,7 @@ where
             .await
             .map_err(AuthError::store)?
             .unwrap_or_else(|| placeholder_user(&identifier));
+        let expires = config.now() + config.link_max_age;
         match self
             .hooks
             .on_sign_in(&user, &SignInContext::MagicLinkRequest)
@@ -164,6 +168,12 @@ where
         {
             SignInDecision::Allow => {}
             SignInDecision::Deny => return Err(AuthError::AccessDenied),
+            SignInDecision::DenySilently => {
+                return Ok(MagicLinkOutcome::Requested {
+                    identifier,
+                    expires,
+                });
+            }
             SignInDecision::Redirect(to) => return Ok(MagicLinkOutcome::Redirect(to)),
         }
 
@@ -171,7 +181,6 @@ where
             Some(generate) => generate(),
             None => generate_verification_token(),
         };
-        let expires = config.now() + config.link_max_age;
 
         let request = VerificationRequest {
             identifier: identifier.clone(),
@@ -271,7 +280,9 @@ where
             .await
         {
             SignInDecision::Allow => {}
-            SignInDecision::Deny => return Err(AuthError::AccessDenied),
+            SignInDecision::Deny | SignInDecision::DenySilently => {
+                return Err(AuthError::AccessDenied);
+            }
             SignInDecision::Redirect(to) => return Ok(SignInOutcome::Redirect(to)),
         }
 
