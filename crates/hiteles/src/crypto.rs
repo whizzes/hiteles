@@ -1,9 +1,14 @@
 //! Random token generation and keyed hashing.
 
+#[cfg(any(feature = "hmac-sha256", feature = "hmac-sha512"))]
 use hmac::{Hmac, KeyInit, Mac};
 use rand::TryRng;
 use rand::rngs::SysRng;
-use sha2::Sha256;
+
+#[cfg(not(feature = "hmac-sha512"))]
+type TokenDigest = sha2::Sha256;
+#[cfg(feature = "hmac-sha512")]
+type TokenDigest = sha2::Sha512;
 
 /// Returns `byte_len` bytes from the operating system's CSPRNG, hex-encoded.
 ///
@@ -29,10 +34,14 @@ pub fn generate_session_token() -> String {
 }
 
 /// Keyed hash stored in place of a raw verification token:
-/// `hex(HMAC-SHA256(key = secret, msg = raw_token))`.
+/// `hex(HMAC(key = secret, msg = raw_token))`.
+///
+/// The digest comes from the crate features: SHA-512 (128 hex characters) with
+/// `hmac-sha512`, otherwise SHA-256 (64 hex characters). Size the token column
+/// accordingly. Links stored under one digest do not verify under the other.
 pub fn hash_verification_token(secret: &[u8], raw_token: &str) -> String {
-    let mut mac =
-        <Hmac<Sha256> as KeyInit>::new_from_slice(secret).expect("HMAC accepts keys of any length");
+    let mut mac = <Hmac<TokenDigest> as KeyInit>::new_from_slice(secret)
+        .expect("HMAC accepts keys of any length");
     mac.update(raw_token.as_bytes());
     to_hex(&mac.finalize().into_bytes())
 }

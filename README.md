@@ -60,6 +60,8 @@ else {
 // Give `signed_in.session.client_token()` to the client.
 ```
 
+Verification tokens are hashed with HMAC-SHA256 (feature `hmac-sha256`, on by default) or HMAC-SHA512 (feature `hmac-sha512`, which takes precedence). If you set `default-features = false`, enable one of them. Changing the algorithm invalidates links already issued.
+
 `testing` is a feature of the crate. Enable it to use `MemoryStore` and `RecordingSender`.
 
 ## Examples
