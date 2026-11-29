@@ -12,6 +12,7 @@ dkc:
 # Tests run with nextest, not `cargo test`.
 test:
     cargo nextest run --workspace --all-features
+    cargo nextest run --workspace
 
 fmt:
     cargo fmt --all

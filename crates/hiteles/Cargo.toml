@@ -7,18 +7,23 @@ publish = false
 
 [dependencies]
 futures.workspace = true
-hmac.workspace = true
+hmac = { workspace = true, optional = true }
 jsonwebtoken.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
+sha2 = { workspace = true, optional = true }
 thiserror.workspace = true
 time.workspace = true
 unicode-normalization.workspace = true
 uuid.workspace = true
 
 [features]
+default = ["hmac-sha256"]
+# Verification-token hashing algorithm. At least one must be enabled;
+# `hmac-sha512` takes precedence when both are.
+hmac-sha256 = ["dep:hmac", "dep:sha2"]
+hmac-sha512 = ["dep:hmac", "dep:sha2"]
 testing = []
 
 [dev-dependencies]
