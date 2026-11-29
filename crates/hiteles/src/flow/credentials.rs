@@ -124,7 +124,9 @@ where
         };
         match self.hooks.on_sign_in(&user, &context).await {
             SignInDecision::Allow => {}
-            SignInDecision::Deny => return Err(AuthError::AccessDenied),
+            SignInDecision::Deny | SignInDecision::DenySilently => {
+                return Err(AuthError::AccessDenied);
+            }
             SignInDecision::Redirect(to) => return Ok(SignInOutcome::Redirect(to)),
         }
 

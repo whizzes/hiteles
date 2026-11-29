@@ -13,7 +13,23 @@ pub enum SignInDecision {
     /// Let the sign-in proceed.
     Allow,
     /// Refuse it. The flow fails with [`AuthError::AccessDenied`](crate::error::AuthError::AccessDenied).
+    ///
+    /// The error is observable: do not use this at
+    /// [`SignInContext::MagicLinkRequest`] if callers must not learn who is
+    /// allowed to sign in. Use [`DenySilently`](Self::DenySilently) there.
     Deny,
+    /// Refuse it without saying so. At [`SignInContext::MagicLinkRequest`] the
+    /// request returns the same
+    /// [`MagicLinkOutcome::Requested`](crate::flow::magic_link::MagicLinkOutcome::Requested)
+    /// as an allowed one, but no token is stored and nothing is sent. In every
+    /// other context it behaves like [`Deny`](Self::Deny).
+    ///
+    /// **Timing is not hidden.** A silent refusal skips the store write and the
+    /// send, so it returns sooner than an allowed request, and it cannot fail
+    /// with a store or sender error there. If that matters, make your
+    /// [`MagicLinkSender`](crate::email::MagicLinkSender) only enqueue the
+    /// message, or hold every response to a fixed minimum duration.
+    DenySilently,
     /// Stop the flow and send the person elsewhere. Nothing is created or sent.
     /// The HTTP layer decides how to perform the redirect.
     Redirect(String),

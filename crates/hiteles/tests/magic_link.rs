@@ -214,6 +214,24 @@ async fn hook_deny_at_request_stores_and_sends_nothing() {
 }
 
 #[tokio::test]
+async fn silent_deny_at_request_looks_requested_but_stores_and_sends_nothing() {
+    let f = jwt_with(Policy {
+        on_request: Some(SignInDecision::DenySilently),
+        ..Policy::default()
+    });
+    let out = f.auth.request_magic_link(" A@Example.com ").await.unwrap();
+    assert_eq!(
+        out,
+        MagicLinkOutcome::Requested {
+            identifier: "a@example.com".into(),
+            expires: f.clock.now() + Duration::hours(24),
+        }
+    );
+    assert!(f.store.verification_tokens().is_empty());
+    assert!(f.sender.sent().is_empty());
+}
+
+#[tokio::test]
 async fn hook_redirect_at_request_returns_it_and_sends_nothing() {
     let f = jwt_with(Policy {
         on_request: Some(SignInDecision::Redirect("/waitlist".into())),
@@ -482,6 +500,22 @@ async fn hook_deny_after_valid_link_creates_nothing() {
     assert!(f.store.users().is_empty());
     assert!(f.store.sessions().is_empty());
     assert!(f.events.events().is_empty());
+}
+
+#[tokio::test]
+async fn silent_deny_after_valid_link_is_access_denied() {
+    let f = jwt_with(Policy {
+        on_verify: Some(SignInDecision::DenySilently),
+        ..Policy::default()
+    });
+    f.auth.request_magic_link("a@example.com").await.unwrap();
+    let err = f
+        .auth
+        .verify_magic_link(&f.sender.last().token, None, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AuthError::AccessDenied));
+    assert!(f.store.users().is_empty());
 }
 
 #[tokio::test]
