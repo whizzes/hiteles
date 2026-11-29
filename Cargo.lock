@@ -133,6 +133,7 @@ dependencies = [
  "rusqlite",
  "thiserror",
  "time",
+ "tokio",
  "uuid",
 ]
 
@@ -574,6 +575,8 @@ dependencies = [
  "hiteles",
  "rusqlite",
  "time",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

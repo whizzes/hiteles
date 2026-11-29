@@ -11,3 +11,8 @@ rusqlite.workspace = true
 time.workspace = true
 
 hiteles.workspace = true
+
+[dev-dependencies]
+hiteles = { workspace = true, features = ["testing"] }
+tokio.workspace = true
+uuid.workspace = true
