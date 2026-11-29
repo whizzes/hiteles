@@ -1,0 +1,13 @@
+[package]
+name = "magiclink-sqlite"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+futures.workspace = true
+rusqlite.workspace = true
+time.workspace = true
+
+hiteles.workspace = true
