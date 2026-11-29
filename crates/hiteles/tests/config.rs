@@ -33,3 +33,19 @@ fn debug_does_not_leak_secrets() {
     let cfg = AuthConfig::builder().secret("hunter2").build().unwrap();
     assert!(!format!("{cfg:?}").contains("hunter2"));
 }
+
+#[test]
+fn signatures_are_bound_to_purpose_value_and_accept_rotated_secrets() {
+    let old = AuthConfig::builder().secret("old").build().unwrap();
+    let signature = old.sign("csrf", "value");
+
+    let rotated = AuthConfig::builder()
+        .secret("new")
+        .secret("old")
+        .build()
+        .unwrap();
+    assert!(rotated.verify_signature("csrf", "value", &signature));
+    assert!(!rotated.verify_signature("other", "value", &signature));
+    assert!(!rotated.verify_signature("csrf", "valuf", &signature));
+    assert!(!rotated.verify_signature("csrf", "value", ""));
+}

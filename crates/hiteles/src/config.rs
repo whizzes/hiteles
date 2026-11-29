@@ -5,6 +5,7 @@ use std::sync::Arc;
 use time::Duration;
 
 use crate::clock::{Clock, SystemClock};
+use crate::crypto::{constant_time_eq, hash_verification_token};
 use crate::email::{EmailNormalizer, normalize_email};
 use crate::error::AuthError;
 
@@ -58,6 +59,23 @@ impl AuthConfig {
     /// The secret used for signing and hashing new values.
     pub(crate) fn primary_secret(&self) -> &[u8] {
         &self.secrets[0]
+    }
+
+    /// Signs `value` with the first secret, for integration layers that hand a
+    /// value to a client and must recognize it later (a CSRF cookie, say).
+    /// `purpose` keeps signatures made for one use from passing as another.
+    pub fn sign(&self, purpose: &str, value: &str) -> String {
+        hash_verification_token(self.primary_secret(), &format!("{purpose}\0{value}"))
+    }
+
+    /// Whether `signature` was made by [`sign`](Self::sign) for `purpose` and
+    /// `value` with any configured secret. Compares in constant time.
+    pub fn verify_signature(&self, purpose: &str, value: &str, signature: &str) -> bool {
+        let message = format!("{purpose}\0{value}");
+        self.secrets.iter().any(|secret| {
+            let expected = hash_verification_token(secret, &message);
+            constant_time_eq(expected.as_bytes(), signature.as_bytes())
+        })
     }
 
     /// The current time according to the configured clock.

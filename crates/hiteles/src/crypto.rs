@@ -46,6 +46,12 @@ pub fn hash_verification_token(secret: &[u8], raw_token: &str) -> String {
     to_hex(&mac.finalize().into_bytes())
 }
 
+/// Equality whose running time depends on the lengths only, not the contents.
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let difference = a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
+    a.len() == b.len() && std::hint::black_box(difference) == 0
+}
+
 fn to_hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     bytes

@@ -64,6 +64,10 @@ Verification tokens are hashed with HMAC-SHA256 (feature `hmac-sha256`, on by de
 
 `testing` is a feature of the crate. Enable it to use `MemoryStore` and `RecordingSender`.
 
+## Axum
+
+[`crates/hiteles-axum`](crates/hiteles-axum) adds session and CSRF cookies, middleware, sign-in routes and extractors for the signed-in user. See its crate docs for a complete setup.
+
 ## Examples
 
 Runnable CLIs backed by SQLite. Each one shows the traits you implement.
@@ -76,6 +80,7 @@ Runnable CLIs backed by SQLite. Each one shows the traits you implement.
 ## Project Structure
 
 ```text
+crates/hiteles-axum/  Axum integration
 crates/hiteles/       the auth core
   src/auth.rs         Auth: entry point, builder-style configuration
   src/config.rs       AuthConfig: secrets, lifetimes, clock, normalizers
