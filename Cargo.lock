@@ -203,7 +203,7 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "futures",
- "hiteles",
+ "hiteles 0.1.0",
  "rusqlite",
  "thiserror",
  "time",
@@ -561,7 +561,7 @@ name = "hiteles"
 version = "0.1.0"
 dependencies = [
  "futures",
- "hiteles",
+ "hiteles 0.1.0",
  "hmac",
  "jsonwebtoken",
  "rand",
@@ -576,13 +576,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "hiteles"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d315b4d6756eb434eaf2e7448ca4161482e6e2e8b7aa4da89758c96c62d7e670"
+dependencies = [
+ "futures",
+ "hmac",
+ "jsonwebtoken",
+ "rand",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "time",
+ "unicode-normalization",
+ "uuid",
+]
+
+[[package]]
 name = "hiteles-axum"
 version = "0.1.0"
 dependencies = [
  "axum",
  "cookie",
  "form_urlencoded",
- "hiteles",
+ "hiteles 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "serde_json",
  "time",
  "tokio",
@@ -755,7 +774,7 @@ name = "magiclink-axum"
 version = "0.1.0"
 dependencies = [
  "axum",
- "hiteles",
+ "hiteles 0.1.0",
  "hiteles-axum",
  "tokio",
 ]
@@ -765,7 +784,7 @@ name = "magiclink-sqlite"
 version = "0.1.0"
 dependencies = [
  "futures",
- "hiteles",
+ "hiteles 0.1.0",
  "rusqlite",
  "time",
  "tokio",

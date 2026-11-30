@@ -1,20 +1,24 @@
 [package]
 name = "hiteles-axum"
+readme = "./README.md"
+description = "Axum bindings for Hiteles"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-publish = false
+license.workspace = true
+repository.workspace = true
+publish = true
 
 [dependencies]
 axum.workspace = true
 cookie.workspace = true
 form_urlencoded.workspace = true
-hiteles.workspace = true
 serde_json.workspace = true
 time = { workspace = true, features = ["formatting"] }
 tracing.workspace = true
 
+hiteles = { version = "0.1.0", features = ["testing"] }
+
 [dev-dependencies]
-hiteles = { workspace = true, features = ["testing"] }
 tokio.workspace = true
 tower.workspace = true

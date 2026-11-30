@@ -1,9 +1,13 @@
 [package]
 name = "hiteles"
+readme = "./README.md"
+description = "Authentication utilities for Rust"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-publish = false
+license.workspace = true
+repository.workspace = true
+publish = true
 
 [dependencies]
 futures.workspace = true
@@ -28,5 +32,5 @@ testing = []
 
 [dev-dependencies]
 # Integration tests need the `testing` feature; enable it for the crate itself.
-hiteles = { path = ".", features = ["testing"] }
+hiteles = { workspace = true, features = ["testing"] }
 tokio.workspace = true
