@@ -28,7 +28,6 @@ jobs:
             exit 1
           fi
 
-      # `hiteles-axum` cannot be dry-run before `hiteles` is on crates.io.
       - name: publish crate
         run: cargo publish --dry-run -p hiteles
 
@@ -51,7 +50,6 @@ jobs:
       - name: Publish hiteles
         run: cargo publish -p hiteles
 
-      # cargo waits for the crates.io index to include `hiteles` before returning.
       - name: Publish hiteles-axum
         run: cargo publish -p hiteles-axum
 
