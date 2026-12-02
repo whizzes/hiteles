@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 
 use crate::error::AuthError;
 
-const RESERVED: [&str; 4] = ["sub", "iat", "exp", "jti"];
+const RESERVED: [&str; 5] = ["sub", "iat", "exp", "jti", "aud"];
 
 /// Claims carried by a session token.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -24,6 +24,9 @@ pub struct Claims {
     pub exp: i64,
     /// Unique token id.
     pub jti: String,
+    /// Audience the token is meant for, if configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aud: Option<String>,
     /// Extra claims added by the token hook. Keys that collide with the
     /// standard claims above are dropped when encoding.
     #[serde(flatten)]
@@ -38,8 +41,15 @@ impl Claims {
             iat: iat.unix_timestamp(),
             exp: exp.unix_timestamp(),
             jti: crate::crypto::random_hex(16),
+            aud: None,
             extra: Map::new(),
         }
+    }
+
+    /// Sets the audience claim.
+    pub fn with_audience(mut self, audience: Option<String>) -> Self {
+        self.aud = audience;
+        self
     }
 
     /// The expiry as a timestamp.
@@ -59,15 +69,28 @@ pub trait SessionTokenCodec: Send + Sync {
 }
 
 /// HS256 JWS codec. Signs with the first secret and accepts any of them.
+///
+/// With an [audience](Self::audience) set, only tokens carrying that `aud` decode.
 pub struct JwsCodec {
     secrets: Vec<Vec<u8>>,
+    audience: Option<String>,
 }
 
 impl JwsCodec {
     /// Builds a codec. `secrets` must be non-empty; the first one signs.
     pub fn new(secrets: Vec<Vec<u8>>) -> Self {
         assert!(!secrets.is_empty(), "JwsCodec needs at least one secret");
-        Self { secrets }
+        Self {
+            secrets,
+            audience: None,
+        }
+    }
+
+    /// Requires decoded tokens to carry exactly this `aud`. Tokens with a
+    /// different or missing audience are rejected.
+    pub fn audience(mut self, audience: Option<String>) -> Self {
+        self.audience = audience;
+        self
     }
 }
 
@@ -86,6 +109,8 @@ impl SessionTokenCodec for JwsCodec {
         validation.validate_exp = false;
         validation.required_spec_claims.clear();
         validation.leeway = 0;
+        // Audience is checked below; the library check only knows sets of values.
+        validation.validate_aud = false;
 
         for secret in &self.secrets {
             let Ok(key) = DecodingKey::from_secret(secret) else {
@@ -93,6 +118,9 @@ impl SessionTokenCodec for JwsCodec {
             };
             if let Ok(data) = jsonwebtoken::decode::<Claims>(token, &key, &validation) {
                 let claims = data.claims;
+                if self.audience.is_some() && claims.aud != self.audience {
+                    return None;
+                }
                 return (claims.exp > now.unix_timestamp()).then_some(claims);
             }
         }

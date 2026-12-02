@@ -408,3 +408,58 @@ async fn strategy_follows_the_type() {
     let (db, _) = db_auth(&clock).await;
     assert_eq!(db.strategy(), SessionStrategy::Database);
 }
+
+#[tokio::test]
+async fn jwt_audience_is_stamped_kept_on_refresh_and_enforced() {
+    struct Tweak;
+    impl AuthHooks for Tweak {
+        type Session = ();
+        async fn on_token(
+            &self,
+            mut c: Claims,
+            _: Option<&User>,
+            _: TokenTrigger,
+        ) -> Option<Claims> {
+            c.aud = Some("evil".into());
+            Some(c)
+        }
+        async fn on_session(&self, _: SessionInfo) {}
+    }
+    let clock = FixedClock::epoch();
+    let cfg = |aud: &str| {
+        AuthConfig::builder()
+            .secret("s1")
+            .audience(aud)
+            .clock(clock.clone())
+            .build()
+            .unwrap()
+    };
+    let auth = Auth::new(cfg("api"), NoStore)
+        .with_verifier(Anyone)
+        .with_hooks(Tweak);
+    let handle = sign_in(&auth, "u1").await.unwrap();
+    let token = handle.client_token().to_string();
+
+    let claims = JwsCodec::new(vec![b"s1".to_vec()])
+        .decode(&token, clock.now())
+        .unwrap();
+    assert_eq!(claims.aud.as_deref(), Some("api"));
+
+    // Refresh keeps the audience.
+    let SessionLookup::Active { renewed, .. } = auth.get_session(Some(&token)).await.unwrap()
+    else {
+        panic!("expected active session");
+    };
+    let renewed = renewed.unwrap();
+    let claims = JwsCodec::new(vec![b"s1".to_vec()])
+        .decode(renewed.client_token(), clock.now())
+        .unwrap();
+    assert_eq!(claims.aud.as_deref(), Some("api"));
+
+    // Another service with the same secret but a different audience rejects it.
+    let other = Auth::new(cfg("web"), NoStore).with_verifier(Anyone);
+    assert!(matches!(
+        other.get_session(Some(&token)).await.unwrap(),
+        SessionLookup::Absent { clear_token: true }
+    ));
+}
