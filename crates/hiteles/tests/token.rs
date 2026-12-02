@@ -129,3 +129,23 @@ fn garbage_is_rejected() {
     assert_eq!(codec.decode("not-a-jwt", now()), None);
     assert_eq!(codec.decode("", now()), None);
 }
+
+#[test]
+fn audience_must_match_when_configured() {
+    let plain = JwsCodec::new(vec![b"s".to_vec()]);
+    let api = JwsCodec::new(vec![b"s".to_vec()]).audience(Some("api".into()));
+    let other = JwsCodec::new(vec![b"s".to_vec()]).audience(Some("web".into()));
+
+    let token = api
+        .encode(&claims().with_audience(Some("api".into())))
+        .unwrap();
+    assert_eq!(
+        api.decode(&token, now()).unwrap().aud.as_deref(),
+        Some("api")
+    );
+    assert!(other.decode(&token, now()).is_none());
+    assert!(plain.decode(&token, now()).is_some());
+
+    let no_aud = plain.encode(&claims()).unwrap();
+    assert!(api.decode(&no_aud, now()).is_none());
+}

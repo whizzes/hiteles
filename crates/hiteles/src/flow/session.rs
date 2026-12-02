@@ -180,6 +180,7 @@ impl<St: Sync> SessionMode<St> for Jwt {
         let claims = claims.unwrap_or_else(|| {
             let now = core.config.now();
             Claims::new(&user.id, now, now + core.config.session_max_age)
+                .with_audience(core.config.audience.clone())
         });
         let expires = claims.expires();
         let token = core.codec.encode(&claims)?;
@@ -309,15 +310,23 @@ where
     ) -> Result<SessionHandle, AuthError> {
         let claims = if M::STRATEGY == SessionStrategy::Jwt {
             let now = self.core.config.now();
-            let base = Claims::new(&user.id, now, now + self.core.config.session_max_age);
-            let (sub, iat, exp, jti) = (base.sub.clone(), base.iat, base.exp, base.jti.clone());
+            let base = Claims::new(&user.id, now, now + self.core.config.session_max_age)
+                .with_audience(self.core.config.audience.clone());
+            let (sub, iat, exp, jti, aud) = (
+                base.sub.clone(),
+                base.iat,
+                base.exp,
+                base.jti.clone(),
+                base.aud.clone(),
+            );
             let mut shaped = self
                 .hooks
                 .on_token(base, Some(user), trigger)
                 .await
                 .ok_or(AuthError::AccessDenied)?;
             // Identity and lifetime are not the hook's to change.
-            (shaped.sub, shaped.iat, shaped.exp, shaped.jti) = (sub, iat, exp, jti);
+            (shaped.sub, shaped.iat, shaped.exp, shaped.jti, shaped.aud) =
+                (sub, iat, exp, jti, aud);
             Some(shaped)
         } else {
             None
@@ -346,7 +355,12 @@ where
         let (info, renewed) = match M::lookup(&self.store, &self.core, token).await? {
             RawLookup::Absent => return absent,
             RawLookup::Jwt(claims) => {
-                let (sub, iat, jti) = (claims.sub.clone(), claims.iat, claims.jti.clone());
+                let (sub, iat, jti, aud) = (
+                    claims.sub.clone(),
+                    claims.iat,
+                    claims.jti.clone(),
+                    claims.aud.clone(),
+                );
                 let Some(mut claims) = self
                     .hooks
                     .on_token(claims, None, TokenTrigger::Session)
@@ -355,7 +369,7 @@ where
                     return absent;
                 };
                 let expires = self.core.config.now() + self.core.config.session_max_age;
-                (claims.sub, claims.iat, claims.jti) = (sub, iat, jti);
+                (claims.sub, claims.iat, claims.jti, claims.aud) = (sub, iat, jti, aud);
                 claims.exp = expires.unix_timestamp();
                 let new_token = self.core.codec.encode(&claims)?;
                 let info = SessionInfo {

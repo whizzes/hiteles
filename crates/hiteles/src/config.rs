@@ -31,6 +31,9 @@ pub struct AuthConfig {
     pub session_update_age: Duration,
     /// How long a magic link stays valid. Default 24 hours.
     pub link_max_age: Duration,
+    /// Audience (`aud`) stamped on session tokens and required when decoding
+    /// them. `None` (default) disables the check. JWT strategy only.
+    pub audience: Option<String>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) normalize_email: EmailNormalizer,
     pub(crate) generate_verification_token: Option<Arc<dyn Fn() -> String + Send + Sync>>,
@@ -46,6 +49,7 @@ impl std::fmt::Debug for AuthConfig {
             .field("session_max_age", &self.session_max_age)
             .field("session_update_age", &self.session_update_age)
             .field("link_max_age", &self.link_max_age)
+            .field("audience", &self.audience)
             .finish_non_exhaustive()
     }
 }
@@ -91,6 +95,7 @@ pub struct AuthConfigBuilder {
     session_max_age: Option<Duration>,
     session_update_age: Option<Duration>,
     link_max_age: Option<Duration>,
+    audience: Option<String>,
     clock: Option<Arc<dyn Clock>>,
     normalize_email: Option<EmailNormalizer>,
     generate_verification_token: Option<Arc<dyn Fn() -> String + Send + Sync>>,
@@ -119,6 +124,13 @@ impl AuthConfigBuilder {
     /// Overrides the magic-link lifetime.
     pub fn link_max_age(mut self, d: Duration) -> Self {
         self.link_max_age = Some(d);
+        self
+    }
+
+    /// Sets the audience for session tokens. Issued tokens carry it as `aud`;
+    /// tokens with another or no audience are treated as invalid.
+    pub fn audience(mut self, audience: impl Into<String>) -> Self {
+        self.audience = Some(audience.into());
         self
     }
 
@@ -174,11 +186,17 @@ impl AuthConfigBuilder {
                 return Err(AuthError::Configuration(format!("{name} must be positive")));
             }
         }
+        if self.audience.as_deref() == Some("") {
+            return Err(AuthError::Configuration(
+                "audience must not be empty".into(),
+            ));
+        }
         Ok(AuthConfig {
             secrets: self.secrets,
             session_max_age,
             session_update_age,
             link_max_age,
+            audience: self.audience,
             clock: self.clock.unwrap_or_else(|| Arc::new(SystemClock)),
             normalize_email: self
                 .normalize_email

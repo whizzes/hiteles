@@ -53,7 +53,8 @@ impl<St> Auth<St, Jwt> {
     ///
     /// Use [`NoStore`](crate::store::NoStore) for `store` when no flow needs one.
     pub fn new(config: AuthConfig, store: St) -> Self {
-        let codec = Arc::new(JwsCodec::new(config.secrets.clone()));
+        let codec =
+            Arc::new(JwsCodec::new(config.secrets.clone()).audience(config.audience.clone()));
         Self {
             core: Core { config, codec },
             store,
