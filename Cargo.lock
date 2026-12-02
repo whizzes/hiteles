@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "credentials-sqlite"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2",
  "futures",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "hiteles"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures",
  "hiteles",
@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "hiteles-axum"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "cookie",
@@ -752,7 +752,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "magiclink-axum"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "hiteles",
@@ -762,7 +762,7 @@ dependencies = [
 
 [[package]]
 name = "magiclink-sqlite"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures",
  "hiteles",
