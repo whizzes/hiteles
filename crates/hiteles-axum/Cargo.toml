@@ -17,7 +17,7 @@ serde_json.workspace = true
 time = { workspace = true, features = ["formatting"] }
 tracing.workspace = true
 
-hiteles = { version = "0.1.0", features = ["testing"] }
+hiteles = { workspace = true, features = ["testing"] }
 
 [dev-dependencies]
 tokio.workspace = true

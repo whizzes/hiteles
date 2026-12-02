@@ -256,6 +256,8 @@ async fn jwt_credentials_sign_in_loads_the_user_from_state() {
         .unwrap();
     let hiteles = Hiteles::new(Auth::new(config(), store).with_verifier(Verifier))
         .insecure_cookies()
+        .session_cookie_name("my-session")
+        .csrf_cookie_name("my-csrf")
         .signed_in_redirect("/home");
     let app = Router::new()
         .route(
@@ -275,6 +277,7 @@ async fn jwt_credentials_sign_in_loads_the_user_from_state() {
     let response = send(&app, get_with("/auth/csrf", "")).await;
     let csrf_cookie = set_cookie(&response);
     assert!(!csrf_cookie.contains("Secure"));
+    assert!(csrf_cookie.starts_with("my-csrf="));
     let body: Value = serde_json::from_str(&text(response).await).unwrap();
 
     let request = Request::post("/auth/callback/credentials")
@@ -290,6 +293,6 @@ async fn jwt_credentials_sign_in_loads_the_user_from_state() {
 
     let response = send(&app, get_with("/me", &session_cookie)).await;
     // JWT sessions are re-issued on every lookup.
-    assert!(set_cookie(&response).starts_with("hiteles.session-token="));
+    assert!(set_cookie(&response).starts_with("my-session="));
     assert_eq!(text(response).await, "a@example.com");
 }

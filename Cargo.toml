@@ -10,8 +10,8 @@ authors = ["Leo Borai <estebanborai@gmail.com>"]
 repository = "https://github.com/whizzes/hiteles"
 
 [workspace.dependencies]
-hiteles = { path = "crates/hiteles" }
-hiteles-axum = { path = "crates/hiteles-axum" }
+hiteles = { path = "crates/hiteles", version = "0.1.0" }
+hiteles-axum = { path = "crates/hiteles-axum", version = "0.1.0" }
 axum = "0.8"
 cookie = "0.18"
 form_urlencoded = "1"
