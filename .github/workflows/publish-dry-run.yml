@@ -1,0 +1,21 @@
+name: publish-dry-run
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  publish-dry-run:
+    name: "Runs cargo publish --dry-run"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # `hiteles-axum` is not dry-run here: it depends on the `hiteles`
+      # version from crates.io, which does not exist until `hiteles` is published.
+      - name: publish crate
+        run: cargo publish --dry-run -p hiteles
