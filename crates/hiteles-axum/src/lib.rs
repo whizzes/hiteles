@@ -96,6 +96,8 @@ pub struct Hiteles<A> {
 #[derive(Clone)]
 struct Settings {
     secure_cookies: bool,
+    session_cookie: String,
+    csrf_cookie: String,
     signed_in_redirect: String,
     signed_out_redirect: String,
 }
@@ -117,6 +119,8 @@ impl<A: SessionBackend> Hiteles<A> {
             auth: Arc::new(auth),
             settings: Arc::new(Settings {
                 secure_cookies: true,
+                session_cookie: "hiteles.session-token".into(),
+                csrf_cookie: "hiteles.csrf-token".into(),
                 signed_in_redirect: "/".into(),
                 signed_out_redirect: "/".into(),
             }),
@@ -127,6 +131,22 @@ impl<A: SessionBackend> Hiteles<A> {
     /// prefixes. **Only for local development over plain HTTP.**
     pub fn insecure_cookies(mut self) -> Self {
         Arc::make_mut(&mut self.settings).secure_cookies = false;
+        self
+    }
+
+    /// Name of the session cookie. Defaults to `hiteles.session-token`. The
+    /// `__Secure-` prefix is added unless [`insecure_cookies`](Self::insecure_cookies)
+    /// is set, so pass the bare name.
+    pub fn session_cookie_name(mut self, name: impl Into<String>) -> Self {
+        Arc::make_mut(&mut self.settings).session_cookie = name.into();
+        self
+    }
+
+    /// Name of the CSRF cookie. Defaults to `hiteles.csrf-token`. The
+    /// `__Host-` prefix is added unless [`insecure_cookies`](Self::insecure_cookies)
+    /// is set, so pass the bare name.
+    pub fn csrf_cookie_name(mut self, name: impl Into<String>) -> Self {
+        Arc::make_mut(&mut self.settings).csrf_cookie = name.into();
         self
     }
 
