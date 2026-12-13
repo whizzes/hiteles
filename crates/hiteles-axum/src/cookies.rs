@@ -20,9 +20,12 @@ pub struct CsrfToken {
 }
 
 impl<A: SessionBackend> Hiteles<A> {
-    fn session_cookie_key(&self) -> String {
+    // `__Host-` makes browsers refuse a cookie with a `Domain` attribute, so a
+    // sibling subdomain cannot plant a session cookie (session fixation). It
+    // requires `Secure`, `Path=/` and no `Domain`, which `cookie()` always sets.
+    pub(crate) fn session_cookie_key(&self) -> String {
         if self.settings.secure_cookies {
-            format!("__Secure-{}", self.settings.session_cookie)
+            format!("__Host-{}", self.settings.session_cookie)
         } else {
             self.settings.session_cookie.clone()
         }
@@ -102,15 +105,23 @@ impl<A: SessionBackend> Hiteles<A> {
     }
 }
 
+/// The value of cookie `name`, only if the request carries it exactly once.
+///
+/// A browser never sends two cookies of one name with different values unless
+/// they were set with different `Path` or `Domain` attributes, which is how a
+/// planted cookie is made to win. Picking one of them would hand control to
+/// whoever planted it, so an ambiguous cookie counts as absent.
 fn read(headers: &HeaderMap, name: &str) -> Option<String> {
-    headers
+    let mut found = headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(Cookie::split_parse)
         .filter_map(Result::ok)
-        .find(|c| c.name() == name && !c.value().is_empty())
-        .map(|c| c.value().to_owned())
+        .filter(|c| c.name() == name && !c.value().is_empty())
+        .map(|c| c.value().to_owned());
+    let first = found.next()?;
+    found.all(|other| other == first).then_some(first)
 }
 
 // Names come from settings and values are hex or base64url. A name that is not

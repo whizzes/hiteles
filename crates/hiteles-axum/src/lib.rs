@@ -127,15 +127,15 @@ impl<A: SessionBackend> Hiteles<A> {
         }
     }
 
-    /// Drops the `Secure` attribute and the `__Secure-` / `__Host-` name
-    /// prefixes. **Only for local development over plain HTTP.**
+    /// Drops the `Secure` attribute and the `__Host-` name prefix of both
+    /// cookies. **Only for local development over plain HTTP.**
     pub fn insecure_cookies(mut self) -> Self {
         Arc::make_mut(&mut self.settings).secure_cookies = false;
         self
     }
 
     /// Name of the session cookie. Defaults to `hiteles.session-token`. The
-    /// `__Secure-` prefix is added unless [`insecure_cookies`](Self::insecure_cookies)
+    /// `__Host-` prefix is added unless [`insecure_cookies`](Self::insecure_cookies)
     /// is set, so pass the bare name.
     pub fn session_cookie_name(mut self, name: impl Into<String>) -> Self {
         Arc::make_mut(&mut self.settings).session_cookie = name.into();

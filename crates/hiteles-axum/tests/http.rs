@@ -200,7 +200,7 @@ async fn magic_link_sign_in_session_access_and_sign_out() {
     let response = send(&app, get_with(path, "")).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     let session_cookie = set_cookie(&response);
-    assert!(session_cookie.starts_with("__Secure-hiteles.session-token="));
+    assert!(session_cookie.starts_with("__Host-hiteles.session-token="));
     assert!(session_cookie.contains("HttpOnly") && session_cookie.contains("Expires="));
     let signed = pair(&session_cookie);
 
@@ -235,7 +235,7 @@ async fn signed_out_requests_are_rejected_and_bad_cookies_cleared() {
 
     let response = send(
         &app,
-        get_with("/maybe", "__Secure-hiteles.session-token=nope"),
+        get_with("/maybe", "__Host-hiteles.session-token=nope"),
     )
     .await;
     assert!(set_cookie(&response).contains("Max-Age=0"));
@@ -245,7 +245,7 @@ async fn signed_out_requests_are_rejected_and_bad_cookies_cleared() {
 async fn store_failure_is_a_server_error_not_a_sign_out() {
     let (app, store, _) = database_app();
     store.set_failing(true);
-    let response = send(&app, get_with("/maybe", "__Secure-hiteles.session-token=x")).await;
+    let response = send(&app, get_with("/maybe", "__Host-hiteles.session-token=x")).await;
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert!(!response.headers().contains_key(header::SET_COOKIE));
 }
