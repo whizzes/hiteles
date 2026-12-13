@@ -14,9 +14,11 @@ pub enum SignInDecision {
     Allow,
     /// Refuse it. The flow fails with [`AuthError::AccessDenied`](crate::error::AuthError::AccessDenied).
     ///
-    /// The error is observable: do not use this at
-    /// [`SignInContext::MagicLinkRequest`] if callers must not learn who is
-    /// allowed to sign in. Use [`DenySilently`](Self::DenySilently) there.
+    /// The error is observable to code calling the core directly: do not use
+    /// this at [`SignInContext::MagicLinkRequest`] if callers must not learn who
+    /// is allowed to sign in. Use [`DenySilently`](Self::DenySilently) there.
+    /// `hiteles-axum`'s request route answers it like an accepted request, so
+    /// HTTP clients cannot tell the difference.
     Deny,
     /// Refuse it without saying so. At [`SignInContext::MagicLinkRequest`] the
     /// request returns the same
