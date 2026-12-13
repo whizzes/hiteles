@@ -76,7 +76,7 @@ impl<St, H, Ev, Se, V> Auth<St, Jwt, H, Ev, Se, V> {
     /// ```compile_fail,E0277
     /// use hiteles::{auth::Auth, config::AuthConfig, store::NoStore};
     ///
-    /// let config = AuthConfig::builder().secret("s").build().unwrap();
+    /// let config = AuthConfig::builder().secret("s-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx").build().unwrap();
     /// let _ = Auth::new(config, NoStore).database_sessions();
     /// ```
     ///
@@ -86,7 +86,7 @@ impl<St, H, Ev, Se, V> Auth<St, Jwt, H, Ev, Se, V> {
     /// # #[cfg(feature = "testing")] {
     /// use hiteles::{auth::Auth, config::AuthConfig, testing::MemoryStore};
     ///
-    /// let config = AuthConfig::builder().secret("s").build().unwrap();
+    /// let config = AuthConfig::builder().secret("s-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx").build().unwrap();
     /// let _ = Auth::new(config, MemoryStore::new()).database_sessions();
     /// # }
     /// ```

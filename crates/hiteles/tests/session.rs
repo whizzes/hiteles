@@ -30,7 +30,7 @@ impl CredentialsVerifier for Anyone {
 
 fn config(clock: &FixedClock) -> AuthConfig {
     AuthConfig::builder()
-        .secret("s1")
+        .secret("s1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
         .clock(clock.clone())
         .build()
         .unwrap()
@@ -153,7 +153,7 @@ async fn jwt_hook_may_add_claims_but_cannot_change_identity_or_lifetime() {
     let handle = sign_in(&auth, "u1").await.unwrap();
     assert_eq!(handle.expires(), clock.now() + Duration::days(30));
 
-    let claims = JwsCodec::new(vec![b"s1".to_vec()])
+    let claims = JwsCodec::new(vec![b"s1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx".to_vec()])
         .decode(handle.client_token(), clock.now())
         .unwrap();
     assert_eq!(claims.sub, "u1");
@@ -428,7 +428,7 @@ async fn jwt_audience_is_stamped_kept_on_refresh_and_enforced() {
     let clock = FixedClock::epoch();
     let cfg = |aud: &str| {
         AuthConfig::builder()
-            .secret("s1")
+            .secret("s1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
             .audience(aud)
             .clock(clock.clone())
             .build()
@@ -440,7 +440,7 @@ async fn jwt_audience_is_stamped_kept_on_refresh_and_enforced() {
     let handle = sign_in(&auth, "u1").await.unwrap();
     let token = handle.client_token().to_string();
 
-    let claims = JwsCodec::new(vec![b"s1".to_vec()])
+    let claims = JwsCodec::new(vec![b"s1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx".to_vec()])
         .decode(&token, clock.now())
         .unwrap();
     assert_eq!(claims.aud.as_deref(), Some("api"));
@@ -451,7 +451,7 @@ async fn jwt_audience_is_stamped_kept_on_refresh_and_enforced() {
         panic!("expected active session");
     };
     let renewed = renewed.unwrap();
-    let claims = JwsCodec::new(vec![b"s1".to_vec()])
+    let claims = JwsCodec::new(vec![b"s1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx".to_vec()])
         .decode(renewed.client_token(), clock.now())
         .unwrap();
     assert_eq!(claims.aud.as_deref(), Some("api"));

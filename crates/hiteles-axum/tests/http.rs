@@ -53,7 +53,10 @@ impl FromRef<State<Stateless>> for Hiteles<Stateless> {
 }
 
 fn config() -> AuthConfig {
-    AuthConfig::builder().secret("test-secret").build().unwrap()
+    AuthConfig::builder()
+        .secret("test-secret-xxxxxxxxxxxxxxxxxxxx")
+        .build()
+        .unwrap()
 }
 
 async fn me(user: CurrentUser<Db>) -> String {

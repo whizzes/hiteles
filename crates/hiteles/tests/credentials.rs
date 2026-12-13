@@ -66,7 +66,7 @@ fn alice() -> User {
 
 fn config(clock: &FixedClock) -> AuthConfig {
     AuthConfig::builder()
-        .secret("s1")
+        .secret("s1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
         .clock(clock.clone())
         .build()
         .unwrap()
