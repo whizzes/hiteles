@@ -67,17 +67,28 @@ pub struct MagicLinkDelivery<S> {
 /// Function turning user input into the canonical email used for lookups.
 pub type EmailNormalizer = Arc<dyn Fn(&str) -> Result<String, AuthError> + Send + Sync>;
 
+/// Longest address accepted, in bytes (RFC 5321 path limit).
+const MAX_EMAIL_LEN: usize = 254;
+
+/// Characters that separate recipients, delimit display names or comments, or
+/// quote, in the address syntaxes mailers understand. None of them may appear
+/// in an address used as an identifier, because a mailer could read the stored
+/// value as something other than a single mailbox.
+const FORBIDDEN: [char; 11] = ['"', '<', '>', ';', ',', '\\', '(', ')', '[', ']', ':'];
+
 /// Canonicalizes an email address, rejecting anything unsafe.
 ///
 /// Applies Unicode NFKC *before* validating, lowercases and trims. NFKC turns
-/// look-alikes of `@` (such as U+FF20) into a real `@`, so they are caught by the
-/// single-`@` rule instead of being canonicalized later by a downstream mailer
-/// into a second recipient.
+/// look-alikes of `@`, `,`, `<` and the like (such as U+FF20) into the real
+/// character, so they are caught by the rules below instead of being
+/// canonicalized later by a downstream mailer into a second recipient or a
+/// display name.
 ///
-/// Rejected: empty input, `"` anywhere (guards against `"a@evil"@victim`
-/// parsing tricks), control characters including CR/LF (header injection),
-/// and anything without exactly one `@` and non-empty local and domain parts.
-/// A `,` and everything after it in the domain is dropped.
+/// Rejected, never rewritten: empty input, more than 254 bytes, whitespace or
+/// control characters anywhere (CR/LF are header injection), any of
+/// `" < > ; , \ ( ) [ ] :` (recipient lists, display names, comments, quoted
+/// strings), and anything without exactly one `@` and non-empty local and
+/// domain parts.
 ///
 /// # Errors
 /// [`AuthError::InvalidEmail`].
@@ -85,16 +96,19 @@ pub fn normalize_email(input: &str) -> Result<String, AuthError> {
     let email: String = input.nfkc().collect::<String>().to_lowercase();
     let email = email.trim();
 
-    if email.contains('"') || email.chars().any(char::is_control) {
+    if email.len() > MAX_EMAIL_LEN
+        || email
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || FORBIDDEN.contains(&c))
+    {
         return Err(AuthError::InvalidEmail);
     }
     let mut parts = email.split('@');
     let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else {
         return Err(AuthError::InvalidEmail);
     };
-    let domain = domain.split(',').next().unwrap_or_default();
     if local.is_empty() || domain.is_empty() {
         return Err(AuthError::InvalidEmail);
     }
-    Ok(format!("{local}@{domain}"))
+    Ok(email.to_owned())
 }
