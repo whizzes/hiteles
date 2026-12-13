@@ -42,6 +42,9 @@ impl SessionStore for Trivial {
     async fn delete_session(&self, _: &str) -> Result<Option<Session>, Infallible> {
         Ok(None)
     }
+    async fn delete_sessions_for_user(&self, _: &str) -> Result<u64, Infallible> {
+        Ok(0)
+    }
 }
 impl VerificationTokenStore for Trivial {
     type Error = Infallible;

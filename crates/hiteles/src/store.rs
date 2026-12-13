@@ -34,12 +34,15 @@
 //! | --------------- | --------- | --------------------------------------------- | ---------------------- |
 //! | `session_token` | text      | primary key                                   | `Session::session_token` |
 //! | `user_id`       | text      | not null, foreign key `users(id)` on delete cascade | `Session::user_id` |
+//! | `created`       | timestamp | not null, never updated                       | `Session::created`     |
 //! | `expires`       | timestamp | not null                                      | `Session::expires`     |
 //!
 //! `session_token` holds a keyed *hash* of the token the client has (see
 //! [`hash_session_token`](crate::crypto::hash_session_token)), never the token
 //! itself, so a leaked table cannot be replayed as cookies. Size the column for
 //! the digest: 64 hex characters, or 128 with the `hmac-sha512` feature.
+//! `created` enforces the absolute session lifetime. When adding it to an
+//! existing table, backfill `expires` minus the session max age.
 //! `delete_user` should remove the user's sessions, which the cascade does.
 //! `get_session_and_user` is a join of `sessions` and `users` on `user_id`.
 //!
@@ -156,6 +159,17 @@ pub trait SessionStore: Send + Sync {
         &self,
         session_token: &str,
     ) -> impl Future<Output = Result<Option<Session>, Self::Error>> + Send;
+
+    /// Removes every session of `user_id` and returns how many there were. A
+    /// user without sessions is not an error: return `0`.
+    ///
+    /// Must be a single atomic operation, such as
+    /// `DELETE FROM sessions WHERE user_id = $1`, so that no session survives
+    /// the call.
+    fn delete_sessions_for_user(
+        &self,
+        user_id: &str,
+    ) -> impl Future<Output = Result<u64, Self::Error>> + Send;
 }
 
 /// Persistence of pending magic-link [`VerificationToken`]s.

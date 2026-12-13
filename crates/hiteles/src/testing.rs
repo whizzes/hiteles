@@ -169,6 +169,14 @@ impl SessionStore for MemoryStore {
     async fn delete_session(&self, session_token: &str) -> Result<Option<Session>, Self::Error> {
         self.with(|s| s.sessions.remove(session_token))
     }
+
+    async fn delete_sessions_for_user(&self, user_id: &str) -> Result<u64, Self::Error> {
+        self.with(|s| {
+            let before = s.sessions.len();
+            s.sessions.retain(|_, session| session.user_id != user_id);
+            (before - s.sessions.len()) as u64
+        })
+    }
 }
 
 impl VerificationTokenStore for MemoryStore {
@@ -394,6 +402,7 @@ pub mod conformance {
         let session = Session {
             session_token: "tok".into(),
             user_id: id.clone(),
+            created: t0(),
             expires: t0() + Duration::days(1),
         };
         store.create_session(session.clone()).await.unwrap();
@@ -414,11 +423,38 @@ pub mod conformance {
             later
         );
 
+        // Updating the expiry leaves the creation time alone.
+        let (s, _) = store.get_session_and_user("tok").await.unwrap().unwrap();
+        assert_eq!(s.created, t0());
+
         assert_eq!(
             store.delete_session("tok").await.unwrap().unwrap().user_id,
             id
         );
         assert!(store.get_session_and_user("tok").await.unwrap().is_none());
+
+        // Deleting by user removes that user's sessions only.
+        assert_eq!(store.delete_sessions_for_user(&id).await.unwrap(), 0);
+        let other = new_id();
+        store
+            .create_user(User::new(other.clone(), "b@example.com"))
+            .await
+            .unwrap();
+        for (token, owner) in [("t1", &id), ("t2", &id), ("t3", &other)] {
+            let session = Session {
+                session_token: token.into(),
+                user_id: owner.clone(),
+                created: t0(),
+                expires: t0() + Duration::days(1),
+            };
+            store.create_session(session).await.unwrap();
+        }
+        assert_eq!(store.delete_sessions_for_user(&id).await.unwrap(), 2);
+        assert!(store.get_session_and_user("t1").await.unwrap().is_none());
+        assert!(store.get_session_and_user("t2").await.unwrap().is_none());
+        assert!(store.get_session_and_user("t3").await.unwrap().is_some());
+        assert_eq!(store.delete_sessions_for_user(&id).await.unwrap(), 0);
+        store.delete_sessions_for_user(&other).await.unwrap();
     }
 
     /// `VerificationTokenStore` contract.

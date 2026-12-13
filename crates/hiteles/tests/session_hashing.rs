@@ -219,6 +219,7 @@ async fn a_store_that_only_has_the_hash_still_passes_its_own_contract() {
     let session = hiteles::model::Session {
         session_token: hash_session_token(OLD.as_bytes(), "raw"),
         user_id: "u1".into(),
+        created: time::macros::datetime!(2030-12-01 00:00 UTC),
         expires: time::macros::datetime!(2031-01-01 00:00 UTC),
     };
     store.create_session(session.clone()).await.unwrap();

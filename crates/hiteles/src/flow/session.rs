@@ -164,6 +164,13 @@ pub trait SessionMode<St>: sealed::Sealed + Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<String>, AuthError>> + Send;
 }
 
+/// When a JWT session ends no matter how often it is used.
+fn absolute_deadline(core: &Core, claims: &Claims) -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp(claims.iat)
+        .unwrap_or(OffsetDateTime::UNIX_EPOCH)
+        .saturating_add(core.config.session_absolute_max_age)
+}
+
 /// Stateless signed-token sessions. Needs no store.
 #[derive(Debug, Clone, Copy)]
 pub enum Jwt {}
@@ -195,9 +202,12 @@ impl<St: Sync> SessionMode<St> for Jwt {
     }
 
     async fn lookup(_store: &St, core: &Core, token: &str) -> Result<RawLookup, AuthError> {
-        Ok(match core.codec.decode(token, core.config.now()) {
-            Some(claims) => RawLookup::Jwt(claims),
-            None => RawLookup::Absent,
+        let now = core.config.now();
+        Ok(match core.codec.decode(token, now) {
+            // Re-signing on every lookup slides `exp`, but `iat` is kept, so
+            // the absolute lifetime counts from the sign-in.
+            Some(claims) if absolute_deadline(core, &claims) > now => RawLookup::Jwt(claims),
+            _ => RawLookup::Absent,
         })
     }
 
@@ -258,11 +268,14 @@ impl<St: UserStore + SessionStore> SessionMode<St> for Database {
         _claims: Option<Claims>,
     ) -> Result<SessionHandle, AuthError> {
         let raw_token = generate_session_token();
+        let now = core.config.now();
         let stored = store
             .create_session(Session {
                 session_token: hash_session_token(core.config.primary_secret(), &raw_token),
                 user_id: user.id.clone(),
-                expires: core.config.now() + core.config.session_max_age,
+                created: now,
+                // The absolute age is never shorter than the max age.
+                expires: now + core.config.session_max_age,
             })
             .await
             .map_err(AuthError::store)?;
@@ -276,7 +289,9 @@ impl<St: UserStore + SessionStore> SessionMode<St> for Database {
         let mut session = for_client(session, token);
 
         let now = core.config.now();
-        if session.expires <= now {
+        // However active, a session ends a fixed time after sign-in.
+        let deadline = session.created + core.config.session_absolute_max_age;
+        if session.expires <= now || deadline <= now {
             // Clean up inactive sessions as they are discovered.
             store.delete_session(&key).await.map_err(AuthError::store)?;
             return Ok(RawLookup::Absent);
@@ -285,10 +300,12 @@ impl<St: UserStore + SessionStore> SessionMode<St> for Database {
         // Throttle writes: extend only once update_age has passed since the last extension.
         let max_age = core.config.session_max_age;
         let due = session.expires - max_age + core.config.session_update_age;
-        let renewed = due <= now;
+        let extended = (now + max_age).min(deadline);
+        // Near the deadline the extension shrinks; do not write when it is none.
+        let renewed = due <= now && extended > session.expires;
         if renewed {
             let renewed = store
-                .update_session_expiry(&key, now + max_age)
+                .update_session_expiry(&key, extended)
                 .await
                 .map_err(AuthError::store)?;
             match renewed {
@@ -406,7 +423,9 @@ where
                 else {
                     return absent;
                 };
-                let expires = self.core.config.now() + self.core.config.session_max_age;
+                let now = self.core.config.now();
+                let expires = (now + self.core.config.session_max_age)
+                    .min(absolute_deadline(&self.core, &claims));
                 (claims.sub, claims.iat, claims.jti, claims.aud) = (sub, iat, jti, aud);
                 claims.exp = expires.unix_timestamp();
                 let new_token = self.core.codec.encode(&claims)?;
@@ -469,5 +488,36 @@ where
             self.events.on_sign_out(&SignOutEvent { user_id }).await;
         }
         Ok(SignOutOutcome { clear_token: true })
+    }
+}
+
+impl<St, H, Ev, Se, V> Auth<St, Database, H, Ev, Se, V>
+where
+    St: UserStore + SessionStore,
+    H: AuthHooks,
+    Ev: AuthEvents,
+{
+    /// Ends every session of `user_id`, on every device, and returns how many
+    /// there were. Use it when an account may be compromised, after a password
+    /// change or when a person asks to be signed out everywhere.
+    ///
+    /// Only the database strategy has this: a JWT session is stateless and
+    /// cannot be revoked before it expires. Emits one sign-out event for the
+    /// user, even if they had no sessions.
+    ///
+    /// # Errors
+    /// [`AuthError::Store`] when the store fails; some sessions may then remain.
+    pub async fn sign_out_everywhere(&self, user_id: &str) -> Result<u64, AuthError> {
+        let ended = self
+            .store
+            .delete_sessions_for_user(user_id)
+            .await
+            .map_err(AuthError::store)?;
+        self.events
+            .on_sign_out(&SignOutEvent {
+                user_id: Some(user_id.to_owned()),
+            })
+            .await;
+        Ok(ended)
     }
 }
