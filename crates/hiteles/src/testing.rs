@@ -186,6 +186,27 @@ impl VerificationTokenStore for MemoryStore {
         self.with(|s| s.tokens.push(token))
     }
 
+    async fn latest_verification_token(
+        &self,
+        identifier: &str,
+    ) -> Result<Option<VerificationToken>, Self::Error> {
+        self.with(|s| {
+            s.tokens
+                .iter()
+                .filter(|t| t.identifier == identifier)
+                .max_by_key(|t| t.expires)
+                .cloned()
+        })
+    }
+
+    async fn delete_verification_tokens(&self, identifier: &str) -> Result<u64, Self::Error> {
+        self.with(|s| {
+            let before = s.tokens.len();
+            s.tokens.retain(|t| t.identifier != identifier);
+            (before - s.tokens.len()) as u64
+        })
+    }
+
     async fn consume_verification_token(
         &self,
         identifier: Option<&str>,
@@ -502,7 +523,69 @@ pub mod conformance {
                 .consume_verification_token(None, "hash")
                 .await
                 .unwrap(),
-            Some(token)
+            Some(token.clone())
+        );
+
+        // The latest token of an identifier is the one expiring last, and
+        // looking at it changes nothing.
+        assert!(
+            store
+                .latest_verification_token("a@example.com")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let later = VerificationToken {
+            token: "hash-later".into(),
+            expires: t0() + Duration::hours(1),
+            ..token.clone()
+        };
+        let other = VerificationToken {
+            identifier: "b@example.com".into(),
+            token: "hash-other".into(),
+            expires: t0() + Duration::hours(9),
+        };
+        for t in [&later, &token, &other] {
+            store.create_verification_token(t.clone()).await.unwrap();
+        }
+        for _ in 0..2 {
+            assert_eq!(
+                store
+                    .latest_verification_token("a@example.com")
+                    .await
+                    .unwrap(),
+                Some(later.clone())
+            );
+        }
+
+        // Deleting by identifier removes all of its tokens and none of another's.
+        assert_eq!(
+            store
+                .delete_verification_tokens("a@example.com")
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            store
+                .delete_verification_tokens("a@example.com")
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(
+            store
+                .consume_verification_token(None, "hash-later")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            store
+                .consume_verification_token(Some("b@example.com"), "hash-other")
+                .await
+                .unwrap(),
+            Some(other)
         );
     }
 

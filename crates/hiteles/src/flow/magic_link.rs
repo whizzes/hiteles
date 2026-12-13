@@ -59,7 +59,8 @@ use crate::store::{UserStore, VerificationTokenStore};
 ///
 /// Its shape does not reveal whether a user with that email already exists.
 /// [`Requested`](Self::Requested) is also returned, with nothing sent, when the
-/// sign-in hook answers [`SignInDecision::DenySilently`].
+/// sign-in hook answers [`SignInDecision::DenySilently`] and while a link
+/// issued less than the resend cooldown ago is still pending.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MagicLinkOutcome {
     /// The request was accepted. A link was issued and handed to the sender,
@@ -135,6 +136,9 @@ where
     /// # impl VerificationTokenStore for UsersOnly {
     /// #     type Error = Infallible;
     /// #     async fn create_verification_token(&self, _: VerificationToken) -> Result<(), Infallible> { Ok(()) }
+    /// #     async fn latest_verification_token(&self, _: &str)
+    /// #         -> Result<Option<VerificationToken>, Infallible> { Ok(None) }
+    /// #     async fn delete_verification_tokens(&self, _: &str) -> Result<u64, Infallible> { Ok(0) }
     /// #     async fn consume_verification_token(&self, _: Option<&str>, _: &str)
     /// #         -> Result<Option<VerificationToken>, Infallible> { Ok(None) }
     /// # }
@@ -151,6 +155,16 @@ where
     ///   [`SignInDecision::Deny`]. Do not show this to the person asking: it
     ///   tells them the address may not sign in. `hiteles-axum` hides it.
     /// - [`AuthError::Store`] / [`AuthError::Sender`] when storing or delivering fails.
+    ///
+    /// # Repeated requests
+    /// Asking again for an address within [`link_resend_cooldown`] of the last
+    /// link returns [`MagicLinkOutcome::Requested`] with that link's expiry and
+    /// sends nothing; the first link stays valid. After the cooldown a new
+    /// request sends a new link and **invalidates every older one** for that
+    /// address. Bounding requests per client or per network is up to the
+    /// caller: this limit is per address.
+    ///
+    /// [`link_resend_cooldown`]: crate::config::AuthConfig::link_resend_cooldown
     pub async fn request_magic_link(&self, email: &str) -> Result<MagicLinkOutcome, AuthError> {
         let config = &self.core.config;
         let identifier = (config.normalize_email)(email)?;
@@ -179,6 +193,25 @@ where
             SignInDecision::Redirect(to) => return Ok(MagicLinkOutcome::Redirect(to)),
         }
 
+        // A link issued moments ago stands; do not mail again or void it.
+        let cooldown = config.link_resend_cooldown;
+        if cooldown.is_positive()
+            && let Some(pending) = self
+                .store
+                .latest_verification_token(&identifier)
+                .await
+                .map_err(AuthError::store)?
+        {
+            let issued = pending.expires - config.link_max_age;
+            let now = config.now();
+            if pending.expires > now && now < issued + cooldown {
+                return Ok(MagicLinkOutcome::Requested {
+                    identifier,
+                    expires: pending.expires,
+                });
+            }
+        }
+
         let raw_token = match &config.generate_verification_token {
             Some(generate) => generate(),
             None => generate_verification_token(),
@@ -196,9 +229,16 @@ where
             expires,
         };
 
+        // Only the newest link works: older ones for this address stop here.
+        self.store
+            .delete_verification_tokens(&identifier)
+            .await
+            .map_err(AuthError::store)?;
+
         // Independent of each other, so run together. If one fails the request
-        // fails; a token stored without a delivered link simply expires unused.
-        try_join(
+        // fails. A token stored without a delivered link would hold the
+        // cooldown against the person's next try, so it is removed again.
+        let issued = try_join(
             async {
                 self.sender
                     .sender
@@ -213,7 +253,11 @@ where
                     .map_err(AuthError::store)
             },
         )
-        .await?;
+        .await;
+        if let Err(error) = issued {
+            let _ = self.store.delete_verification_tokens(&identifier).await;
+            return Err(error);
+        }
 
         Ok(MagicLinkOutcome::Requested {
             identifier,

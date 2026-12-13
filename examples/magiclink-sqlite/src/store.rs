@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS verification_tokens (
     identifier TEXT NOT NULL,
     expires    INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS verification_tokens_identifier ON verification_tokens (identifier);
 
 CREATE TABLE IF NOT EXISTS sessions (
     session_token TEXT PRIMARY KEY,
@@ -257,6 +258,37 @@ impl VerificationTokenStore for SqliteStore {
                 ],
             )
             .map(|_| ())
+        })
+    }
+
+    async fn latest_verification_token(
+        &self,
+        identifier: &str,
+    ) -> Result<Option<VerificationToken>, Self::Error> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT identifier, token, expires FROM verification_tokens
+                 WHERE identifier = ?1 ORDER BY expires DESC LIMIT 1",
+                [identifier],
+                |r| {
+                    Ok(VerificationToken {
+                        identifier: r.get(0)?,
+                        token: r.get(1)?,
+                        expires: ts(r.get(2)?),
+                    })
+                },
+            )
+            .optional()
+        })
+    }
+
+    async fn delete_verification_tokens(&self, identifier: &str) -> Result<u64, Self::Error> {
+        self.with(|c| {
+            c.execute(
+                "DELETE FROM verification_tokens WHERE identifier = ?1",
+                [identifier],
+            )
+            .map(|deleted| deleted as u64)
         })
     }
 
