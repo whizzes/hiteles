@@ -148,6 +148,12 @@ pub trait SessionMode<St>: sealed::Sealed + Send + Sync + 'static {
         token: &str,
     ) -> impl Future<Output = Result<Option<String>, AuthError>> + Send;
 
+    /// A value that identifies the session behind `token` and stays the same
+    /// while the session lives, or `None` if the token is no session. Reads no
+    /// store: JWT tokens are re-signed on every lookup, so their `jti` is used.
+    #[doc(hidden)]
+    fn binding(core: &Core, token: &str) -> Option<String>;
+
     /// Ends the session identified by `token`, returning its owner if known.
     #[doc(hidden)]
     fn revoke(
@@ -200,6 +206,12 @@ impl<St: Sync> SessionMode<St> for Jwt {
 
     async fn owner(_store: &St, core: &Core, token: &str) -> Result<Option<String>, AuthError> {
         Ok(core.codec.decode(token, core.config.now()).map(|c| c.sub))
+    }
+
+    fn binding(core: &Core, token: &str) -> Option<String> {
+        core.codec
+            .decode(token, core.config.now())
+            .map(|claims| claims.jti)
     }
 
     async fn revoke(_store: &St, core: &Core, token: &str) -> Result<Option<String>, AuthError> {
@@ -281,6 +293,10 @@ impl<St: UserStore + SessionStore> SessionMode<St> for Database {
         Ok(found
             .filter(|(s, _)| s.expires > core.config.now())
             .map(|(_, u)| u.id))
+    }
+
+    fn binding(_core: &Core, token: &str) -> Option<String> {
+        Some(token.to_owned())
     }
 
     async fn revoke(store: &St, _core: &Core, token: &str) -> Result<Option<String>, AuthError> {
@@ -404,6 +420,17 @@ where
         let session = self.hooks.on_session(info.clone()).await;
         self.events.on_session(&info).await;
         Ok(SessionLookup::Active { session, renewed })
+    }
+
+    /// A value that stays the same for as long as the session behind
+    /// `session_token` lives, for tying something else to that session, such as
+    /// a CSRF token. `None` when the token is not a session (malformed, forged
+    /// or, under JWT, expired). Reads no store, so under the database strategy
+    /// it does not check that the session exists.
+    ///
+    /// It is secret: feed it into a signature, never hand it to the client.
+    pub fn session_binding(&self, session_token: &str) -> Option<String> {
+        M::binding(&self.core, session_token)
     }
 
     /// Ends the session identified by `session_token`.

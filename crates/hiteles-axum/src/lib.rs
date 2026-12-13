@@ -69,6 +69,9 @@
 //! Every `POST` needs a CSRF token: header `x-csrf-token`, or field `csrfToken`
 //! in a URL-encoded or JSON body. Protect your own routes with [`csrf`].
 //!
+//! The token is tied to the session of the request, or to none for an anonymous
+//! one. Signing in or out ends the old token: fetch `GET /csrf` again afterwards.
+//!
 //! A magic link only works in the browser that asked for it: the request sets a
 //! signed `__Host-` cookie and the callback refuses the link without it, before
 //! the token is touched. That stops login CSRF and link scanners. See

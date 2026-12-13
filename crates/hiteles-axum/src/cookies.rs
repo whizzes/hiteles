@@ -87,13 +87,28 @@ impl<A: SessionBackend> Hiteles<A> {
             .any(|v| v.as_bytes().starts_with(prefix.as_bytes()))
     }
 
-    /// The token in the CSRF cookie, only if this server signed it.
+    /// What the CSRF token of this request must be tied to: the session the
+    /// request carries, or nothing for an anonymous one. A pair minted for one
+    /// session is no good for another, for none, or after signing in or out.
+    fn csrf_binding(&self, headers: &HeaderMap) -> String {
+        self.session_token(headers)
+            .and_then(|token| self.auth.session_binding(&token))
+            .unwrap_or_default()
+    }
+
+    fn csrf_message(token: &str, binding: &str) -> String {
+        format!("{token}\0{binding}")
+    }
+
+    /// The token in the CSRF cookie, only if this server signed it for the
+    /// session this request carries.
     pub(crate) fn trusted_csrf_token(&self, headers: &HeaderMap) -> Option<String> {
         let value = read(headers, &self.csrf_cookie_key())?;
         let (token, signature) = value.split_once('|')?;
+        let message = Self::csrf_message(token, &self.csrf_binding(headers));
         self.auth
             .config()
-            .verify_signature(CSRF_PURPOSE, token, signature)
+            .verify_signature(CSRF_PURPOSE, &message, signature)
             .then(|| token.to_owned())
     }
 
@@ -152,6 +167,10 @@ impl<A: SessionBackend> Hiteles<A> {
 
     /// The client's CSRF token, minting one (and its cookie) if needed. Use it
     /// when rendering your own forms.
+    ///
+    /// The token is tied to the session in `request_headers`: after the person
+    /// signs in or out, the old token stops working and this mints a new one.
+    /// Ask again after either.
     pub fn csrf_token(&self, request_headers: &HeaderMap) -> CsrfToken {
         if let Some(token) = self.trusted_csrf_token(request_headers) {
             return CsrfToken {
@@ -160,7 +179,8 @@ impl<A: SessionBackend> Hiteles<A> {
             };
         }
         let token = random_hex(32);
-        let signature = self.auth.config().sign(CSRF_PURPOSE, &token);
+        let message = Self::csrf_message(&token, &self.csrf_binding(request_headers));
+        let signature = self.auth.config().sign(CSRF_PURPOSE, &message);
         let cookie = self.cookie(self.csrf_cookie_key(), format!("{token}|{signature}"));
         CsrfToken {
             token,

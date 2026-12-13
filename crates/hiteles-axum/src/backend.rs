@@ -62,6 +62,9 @@ pub trait SessionBackend: Send + Sync + 'static {
     /// The auth configuration.
     fn config(&self) -> &AuthConfig;
 
+    /// See [`Auth::session_binding`].
+    fn session_binding(&self, token: &str) -> Option<String>;
+
     /// See [`Auth::get_session`].
     fn get_session(
         &self,
@@ -121,6 +124,10 @@ where
 
     fn config(&self) -> &AuthConfig {
         Auth::config(self)
+    }
+
+    fn session_binding(&self, token: &str) -> Option<String> {
+        Auth::session_binding(self, token)
     }
 
     fn get_session(

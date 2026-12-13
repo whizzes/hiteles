@@ -463,3 +463,52 @@ async fn jwt_audience_is_stamped_kept_on_refresh_and_enforced() {
         SessionLookup::Absent { clear_token: true }
     ));
 }
+
+// ---- session binding ----
+
+#[tokio::test]
+async fn database_binding_is_the_token_and_reads_no_store() {
+    let clock = FixedClock::epoch();
+    let (auth, store) = db_auth(&clock).await;
+    let handle = sign_in(&auth, "u1").await.unwrap();
+    let calls = store.call_count();
+
+    let binding = auth.session_binding(handle.client_token()).unwrap();
+    assert_eq!(binding, handle.client_token());
+    assert_ne!(binding, auth.session_binding("another").unwrap());
+    assert_eq!(store.call_count(), calls, "no store access");
+}
+
+#[tokio::test]
+async fn jwt_binding_survives_reissue_and_differs_between_sessions() {
+    let clock = FixedClock::epoch();
+    let auth = jwt_auth(&clock);
+    let first = sign_in(&auth, "u1").await.unwrap();
+    let other = sign_in(&auth, "u1").await.unwrap();
+    let binding = auth.session_binding(first.client_token()).unwrap();
+    assert_ne!(binding, auth.session_binding(other.client_token()).unwrap());
+
+    clock.advance(Duration::hours(2));
+    let SessionLookup::Active { renewed, .. } =
+        auth.get_session(Some(first.client_token())).await.unwrap()
+    else {
+        panic!("session should be active");
+    };
+    let renewed = renewed.expect("JWT sessions are re-signed on lookup");
+    assert_ne!(renewed.client_token(), first.client_token());
+    assert_eq!(auth.session_binding(renewed.client_token()), Some(binding));
+}
+
+#[tokio::test]
+async fn jwt_binding_is_none_for_garbage_forged_and_expired_tokens() {
+    let clock = FixedClock::epoch();
+    let auth = jwt_auth(&clock);
+    let handle = sign_in(&auth, "u1").await.unwrap();
+    assert_eq!(auth.session_binding(""), None);
+    assert_eq!(auth.session_binding("a.b.c"), None);
+    let forged = format!("{}x", handle.client_token());
+    assert_eq!(auth.session_binding(&forged), None);
+
+    clock.advance(Duration::days(31));
+    assert_eq!(auth.session_binding(handle.client_token()), None);
+}
