@@ -48,6 +48,15 @@ impl SessionStore for Trivial {
 }
 impl VerificationTokenStore for Trivial {
     type Error = Infallible;
+    async fn latest_verification_token(
+        &self,
+        _: &str,
+    ) -> Result<Option<VerificationToken>, Infallible> {
+        Ok(None)
+    }
+    async fn delete_verification_tokens(&self, _: &str) -> Result<u64, Infallible> {
+        Ok(0)
+    }
     async fn create_verification_token(&self, _: VerificationToken) -> Result<(), Infallible> {
         Ok(())
     }

@@ -39,6 +39,10 @@ pub struct AuthConfig {
     pub session_update_age: Duration,
     /// How long a magic link stays valid. Default 24 hours.
     pub link_max_age: Duration,
+    /// How long after a link was issued for an address a request for the same
+    /// address is answered without sending another. Default 60 seconds, or
+    /// `link_max_age` if that is shorter; zero turns the cooldown off. Must not exceed `link_max_age`.
+    pub link_resend_cooldown: Duration,
     /// Audience (`aud`) stamped on session tokens and required when decoding
     /// them. `None` (default) disables the check. JWT strategy only.
     pub audience: Option<String>,
@@ -58,6 +62,7 @@ impl std::fmt::Debug for AuthConfig {
             .field("session_absolute_max_age", &self.session_absolute_max_age)
             .field("session_update_age", &self.session_update_age)
             .field("link_max_age", &self.link_max_age)
+            .field("link_resend_cooldown", &self.link_resend_cooldown)
             .field("audience", &self.audience)
             .finish_non_exhaustive()
     }
@@ -115,6 +120,7 @@ pub struct AuthConfigBuilder {
     session_update_age: Option<Duration>,
     session_absolute_max_age: Option<Duration>,
     link_max_age: Option<Duration>,
+    link_resend_cooldown: Option<Duration>,
     audience: Option<String>,
     clock: Option<Arc<dyn Clock>>,
     normalize_email: Option<EmailNormalizer>,
@@ -156,6 +162,15 @@ impl AuthConfigBuilder {
     /// Overrides the magic-link lifetime.
     pub fn link_max_age(mut self, d: Duration) -> Self {
         self.link_max_age = Some(d);
+        self
+    }
+
+    /// Overrides the resend cooldown: while a link issued for an address is
+    /// younger than this, another request for it sends nothing and keeps the
+    /// first link valid. `Duration::ZERO` disables it. This is per address;
+    /// limit requests per client in your HTTP layer.
+    pub fn link_resend_cooldown(mut self, d: Duration) -> Self {
+        self.link_resend_cooldown = Some(d);
         self
     }
 
@@ -224,6 +239,14 @@ impl AuthConfigBuilder {
                 return Err(AuthError::Configuration(format!("{name} must be positive")));
             }
         }
+        let link_resend_cooldown = self
+            .link_resend_cooldown
+            .unwrap_or_else(|| Duration::seconds(60).min(link_max_age));
+        if link_resend_cooldown.is_negative() || link_resend_cooldown > link_max_age {
+            return Err(AuthError::Configuration(
+                "link_resend_cooldown must be between zero and link_max_age".into(),
+            ));
+        }
         if session_absolute_max_age < session_max_age {
             return Err(AuthError::Configuration(
                 "session_absolute_max_age must not be shorter than session_max_age".into(),
@@ -240,6 +263,7 @@ impl AuthConfigBuilder {
             session_update_age,
             session_absolute_max_age,
             link_max_age,
+            link_resend_cooldown,
             audience: self.audience,
             clock: self.clock.unwrap_or_else(|| Arc::new(SystemClock)),
             normalize_email: self

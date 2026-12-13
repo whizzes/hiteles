@@ -58,7 +58,9 @@
 //! atomic statement so a token works once, even under concurrent calls, for
 //! example `DELETE FROM verification_tokens WHERE token = $1 AND ($2 IS NULL
 //! OR identifier = $2) RETURNING identifier, token, expires`. Expired rows are
-//! not removed by hiteles; purge them on a schedule.
+//! not removed by hiteles on their own, but requesting a new link for an
+//! address removes that address's older ones. Index `identifier`: both
+//! `latest_verification_token` and `delete_verification_tokens` filter on it.
 //!
 //! ## `accounts` ([`AccountStore`])
 //!
@@ -182,6 +184,21 @@ pub trait VerificationTokenStore: Send + Sync {
         &self,
         token: VerificationToken,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+
+    /// The pending token for `identifier` that expires last, or `None`. Expired
+    /// tokens count; the core compares the time. Must not modify anything.
+    fn latest_verification_token(
+        &self,
+        identifier: &str,
+    ) -> impl Future<Output = Result<Option<VerificationToken>, Self::Error>> + Send;
+
+    /// Removes every pending token for `identifier`, expired or not, and
+    /// returns how many there were. Zero is not an error. For example
+    /// `DELETE FROM verification_tokens WHERE identifier = $1`.
+    fn delete_verification_tokens(
+        &self,
+        identifier: &str,
+    ) -> impl Future<Output = Result<u64, Self::Error>> + Send;
 
     /// Returns **and deletes** the token with this hash, atomically, so a token
     /// can be consumed at most once even under concurrent calls.
