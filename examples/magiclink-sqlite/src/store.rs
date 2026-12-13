@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS verification_tokens (
 CREATE TABLE IF NOT EXISTS sessions (
     session_token TEXT PRIMARY KEY,
     user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created       INTEGER NOT NULL,
     expires       INTEGER NOT NULL
 );
 ";
@@ -75,7 +76,8 @@ fn session_from_row(r: &Row<'_>) -> rusqlite::Result<Session> {
     Ok(Session {
         session_token: r.get(0)?,
         user_id: r.get(1)?,
-        expires: ts(r.get(2)?),
+        created: ts(r.get(2)?),
+        expires: ts(r.get(3)?),
     })
 }
 
@@ -158,10 +160,11 @@ impl SessionStore for SqliteStore {
     async fn create_session(&self, session: Session) -> Result<Session, Self::Error> {
         self.with(|c| {
             c.execute(
-                "INSERT INTO sessions (session_token, user_id, expires) VALUES (?1, ?2, ?3)",
+                "INSERT INTO sessions (session_token, user_id, created, expires) VALUES (?1, ?2, ?3, ?4)",
                 params![
                     session.session_token,
                     session.user_id,
+                    session.created.unix_timestamp(),
                     session.expires.unix_timestamp()
                 ],
             )?;
@@ -175,7 +178,7 @@ impl SessionStore for SqliteStore {
     ) -> Result<Option<(Session, User)>, Self::Error> {
         self.with(|c| {
             c.query_row(
-                "SELECT s.session_token, s.user_id, s.expires,
+                "SELECT s.session_token, s.user_id, s.created, s.expires,
                         u.id, u.email, u.email_verified, u.name, u.image
                  FROM sessions s JOIN users u ON u.id = s.user_id
                  WHERE s.session_token = ?1",
@@ -183,11 +186,11 @@ impl SessionStore for SqliteStore {
                 |r| {
                     let session = session_from_row(r)?;
                     let user = User {
-                        id: r.get(3)?,
-                        email: r.get(4)?,
-                        email_verified: r.get::<_, Option<i64>>(5)?.map(ts),
-                        name: r.get(6)?,
-                        image: r.get(7)?,
+                        id: r.get(4)?,
+                        email: r.get(5)?,
+                        email_verified: r.get::<_, Option<i64>>(6)?.map(ts),
+                        name: r.get(7)?,
+                        image: r.get(8)?,
                     };
                     Ok((session, user))
                 },
@@ -207,7 +210,7 @@ impl SessionStore for SqliteStore {
                 params![session_token, expires.unix_timestamp()],
             )?;
             c.query_row(
-                "SELECT session_token, user_id, expires FROM sessions WHERE session_token = ?1",
+                "SELECT session_token, user_id, created, expires FROM sessions WHERE session_token = ?1",
                 [session_token],
                 session_from_row,
             )
@@ -219,7 +222,7 @@ impl SessionStore for SqliteStore {
         self.with(|c| {
             let found = c
                 .query_row(
-                    "SELECT session_token, user_id, expires FROM sessions WHERE session_token = ?1",
+                    "SELECT session_token, user_id, created, expires FROM sessions WHERE session_token = ?1",
                     [session_token],
                     session_from_row,
                 )
@@ -229,6 +232,13 @@ impl SessionStore for SqliteStore {
                 [session_token],
             )?;
             Ok(found)
+        })
+    }
+
+    async fn delete_sessions_for_user(&self, user_id: &str) -> Result<u64, Self::Error> {
+        self.with(|c| {
+            c.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])
+                .map(|deleted| deleted as u64)
         })
     }
 }
@@ -326,6 +336,7 @@ mod tests {
             .create_session(Session {
                 session_token: "tok".into(),
                 user_id: user.id.clone(),
+                created: OffsetDateTime::UNIX_EPOCH,
                 expires: OffsetDateTime::UNIX_EPOCH,
             })
             .await

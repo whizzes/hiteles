@@ -31,6 +31,10 @@ pub struct AuthConfig {
     pub(crate) secrets: Vec<Vec<u8>>,
     /// How long a session lives after sign-in or refresh. Default 30 days.
     pub session_max_age: Duration,
+    /// Longest a session may live from sign-in, however often it is used.
+    /// `session_max_age` slides forward with use; this does not. Default 90
+    /// days, or `session_max_age` if that is longer.
+    pub session_absolute_max_age: Duration,
     /// Minimum time between database session expiry extensions. Default 24 hours.
     pub session_update_age: Duration,
     /// How long a magic link stays valid. Default 24 hours.
@@ -51,6 +55,7 @@ impl std::fmt::Debug for AuthConfig {
                 &format_args!("[{} redacted]", self.secrets.len()),
             )
             .field("session_max_age", &self.session_max_age)
+            .field("session_absolute_max_age", &self.session_absolute_max_age)
             .field("session_update_age", &self.session_update_age)
             .field("link_max_age", &self.link_max_age)
             .field("audience", &self.audience)
@@ -108,6 +113,7 @@ pub struct AuthConfigBuilder {
     secrets: Vec<Vec<u8>>,
     session_max_age: Option<Duration>,
     session_update_age: Option<Duration>,
+    session_absolute_max_age: Option<Duration>,
     link_max_age: Option<Duration>,
     audience: Option<String>,
     clock: Option<Arc<dyn Clock>>,
@@ -130,6 +136,14 @@ impl AuthConfigBuilder {
     /// Overrides the session max age.
     pub fn session_max_age(mut self, d: Duration) -> Self {
         self.session_max_age = Some(d);
+        self
+    }
+
+    /// Overrides the absolute session lifetime: how long after sign-in a session
+    /// ends even if it is in constant use. Must not be shorter than
+    /// [`session_max_age`](Self::session_max_age).
+    pub fn session_absolute_max_age(mut self, d: Duration) -> Self {
+        self.session_absolute_max_age = Some(d);
         self
     }
 
@@ -196,15 +210,24 @@ impl AuthConfigBuilder {
         }
         let session_max_age = self.session_max_age.unwrap_or(Duration::days(30));
         let session_update_age = self.session_update_age.unwrap_or(Duration::hours(24));
+        let session_absolute_max_age = self
+            .session_absolute_max_age
+            .unwrap_or_else(|| Duration::days(90).max(session_max_age));
         let link_max_age = self.link_max_age.unwrap_or(Duration::hours(24));
         for (name, d) in [
             ("session_max_age", session_max_age),
             ("session_update_age", session_update_age),
+            ("session_absolute_max_age", session_absolute_max_age),
             ("link_max_age", link_max_age),
         ] {
             if !d.is_positive() {
                 return Err(AuthError::Configuration(format!("{name} must be positive")));
             }
+        }
+        if session_absolute_max_age < session_max_age {
+            return Err(AuthError::Configuration(
+                "session_absolute_max_age must not be shorter than session_max_age".into(),
+            ));
         }
         if self.audience.as_deref() == Some("") {
             return Err(AuthError::Configuration(
@@ -215,6 +238,7 @@ impl AuthConfigBuilder {
             secrets: self.secrets,
             session_max_age,
             session_update_age,
+            session_absolute_max_age,
             link_max_age,
             audience: self.audience,
             clock: self.clock.unwrap_or_else(|| Arc::new(SystemClock)),

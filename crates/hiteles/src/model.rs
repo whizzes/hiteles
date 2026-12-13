@@ -78,7 +78,11 @@ pub struct Session {
     pub session_token: String,
     /// Owner of the session.
     pub user_id: String,
-    /// Absolute expiry.
+    /// When the session was opened. Never changes, so the absolute session
+    /// lifetime can be enforced however often `expires` is extended.
+    pub created: OffsetDateTime,
+    /// Current expiry. Slides forward while the session is used, but never past
+    /// `created` plus the absolute maximum age.
     pub expires: OffsetDateTime,
 }
 
