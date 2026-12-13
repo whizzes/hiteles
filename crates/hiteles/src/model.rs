@@ -72,7 +72,9 @@ impl UserUpdate {
 /// A stored session, used by the database session strategy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
-    /// Unguessable token identifying the session; held by the client.
+    /// What identifies the session. In a store this is the keyed hash of the
+    /// token the client holds; in a [`SessionHandle`](crate::flow::session::SessionHandle)
+    /// it is the token itself.
     pub session_token: String,
     /// Owner of the session.
     pub user_id: String,

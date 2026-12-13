@@ -46,6 +46,20 @@ pub fn hash_verification_token(secret: &[u8], raw_token: &str) -> String {
     to_hex(&mac.finalize().into_bytes())
 }
 
+/// Keyed hash stored in place of a raw database session token:
+/// `hex(HMAC(key = secret, msg = "session\0" + raw_token))`.
+///
+/// The store only ever sees this value, so reading the session table does not
+/// yield a usable cookie. Same digest and size as [`hash_verification_token`].
+/// The prefix keeps it from ever equaling the hash of a verification token.
+///
+/// To migrate sessions stored in plaintext by an earlier version, either delete
+/// them (everyone signs in again) or rewrite each `session_token` to this
+/// function's output under your first secret.
+pub fn hash_session_token(secret: &[u8], raw_token: &str) -> String {
+    hash_verification_token(secret, &format!("session\0{raw_token}"))
+}
+
 /// Equality whose running time depends on the lengths only, not the contents.
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     let difference = a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y));

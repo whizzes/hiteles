@@ -36,6 +36,10 @@
 //! | `user_id`       | text      | not null, foreign key `users(id)` on delete cascade | `Session::user_id` |
 //! | `expires`       | timestamp | not null                                      | `Session::expires`     |
 //!
+//! `session_token` holds a keyed *hash* of the token the client has (see
+//! [`hash_session_token`](crate::crypto::hash_session_token)), never the token
+//! itself, so a leaked table cannot be replayed as cookies. Size the column for
+//! the digest: 64 hex characters, or 128 with the `hmac-sha512` feature.
 //! `delete_user` should remove the user's sessions, which the cascade does.
 //! `get_session_and_user` is a join of `sessions` and `users` on `user_id`.
 //!
@@ -124,6 +128,8 @@ pub trait SessionStore: Send + Sync {
     type Error: std::error::Error + Send + Sync + 'static;
 
     /// Stores a new session and returns it as stored.
+    ///
+    /// `session.session_token` is already a keyed hash; store it as given.
     fn create_session(
         &self,
         session: Session,
