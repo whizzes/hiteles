@@ -222,6 +222,16 @@ async fn magic_link_sign_in_session_access_and_sign_out() {
     let body: Value = serde_json::from_str(&text(response).await).unwrap();
     assert_eq!(body["user"]["email"], "a@example.com");
 
+    // The token fetched before signing in belongs to the anonymous browser.
+    let both = format!("{csrf_cookie}; {signed}");
+    let request = form("/auth/signout", &both, format!("csrfToken={token}"));
+    assert_eq!(send(&app, request).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(store.sessions().len(), 1);
+
+    let response = send(&app, get_with("/auth/csrf", &both)).await;
+    let csrf_cookie = pair(&set_cookie(&response));
+    let body: Value = serde_json::from_str(&text(response).await).unwrap();
+    let token = body["csrfToken"].as_str().unwrap();
     let both = format!("{csrf_cookie}; {signed}");
     let request = form("/auth/signout", &both, format!("csrfToken={token}"));
     let response = send(&app, request).await;
