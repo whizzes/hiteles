@@ -193,13 +193,21 @@ async fn magic_link_sign_in_session_access_and_sign_out() {
         &csrf_cookie,
         format!("email=a%40example.com&csrfToken={token}"),
     );
-    assert_eq!(send(&app, request).await.status(), StatusCode::OK);
+    let response = send(&app, request).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let link_cookie = pair(&set_cookie(&response));
 
     let link = sender.last().url;
     let path = link.strip_prefix("https://app.test").unwrap();
-    let response = send(&app, get_with(path, "")).await;
+    let response = send(&app, get_with(path, &link_cookie)).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    let session_cookie = set_cookie(&response);
+    let session_cookie = response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap().to_owned())
+        .find(|c| c.starts_with("__Host-hiteles.session-token="))
+        .unwrap();
     assert!(session_cookie.starts_with("__Host-hiteles.session-token="));
     assert!(session_cookie.contains("HttpOnly") && session_cookie.contains("Expires="));
     let signed = pair(&session_cookie);

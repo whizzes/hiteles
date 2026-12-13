@@ -6,11 +6,14 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use common::*;
 
-async fn link(app: &axum::Router, sender: &hiteles::testing::RecordingSender) -> String {
+async fn link(app: &axum::Router, sender: &hiteles::testing::RecordingSender) -> (String, String) {
     let (csrf_cookie, token) = csrf_pair(app).await;
     let response = request_link(app, &csrf_cookie, &token, "a@example.com").await;
     assert_eq!(response.status(), StatusCode::OK);
-    last_link_path(sender)
+    (
+        last_link_path(sender),
+        pair(&set_cookie_named(&response, LINK_COOKIE).unwrap()),
+    )
 }
 
 fn head(uri: &str) -> Request<Body> {
@@ -24,7 +27,7 @@ fn head(uri: &str) -> Request<Body> {
 #[tokio::test]
 async fn head_does_not_consume_the_token_or_open_a_session() {
     let (app, store, sender) = database_app();
-    let path = link(&app, &sender).await;
+    let (path, link_cookie) = link(&app, &sender).await;
 
     for _ in 0..3 {
         let response = send(&app, head(&path)).await;
@@ -38,11 +41,11 @@ async fn head_does_not_consume_the_token_or_open_a_session() {
     assert!(store.users().is_empty());
 
     // The real visit afterwards still works, once.
-    let response = send(&app, get_with(&path, "")).await;
+    let response = send(&app, get_with(&path, &link_cookie)).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_eq!(store.sessions().len(), 1);
     assert!(store.verification_tokens().is_empty());
-    let again = send(&app, get_with(&path, "")).await;
+    let again = send(&app, get_with(&path, &link_cookie)).await;
     assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
 }
 
@@ -64,20 +67,22 @@ async fn head_ignores_the_link_contents_entirely() {
 #[tokio::test]
 async fn get_still_reports_bad_links() {
     let (app, _, _) = database_app();
+    let response = send(&app, get_with("/auth/callback/email", "")).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    // Without the cookie of the browser that asked, the link is refused up front.
     for uri in [
-        "/auth/callback/email",
         "/auth/callback/email?token=garbage",
         "/auth/callback/email?token=garbage&email=a%40example.com",
     ] {
         let response = send(&app, get_with(uri, "")).await;
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{uri}");
     }
 }
 
 #[tokio::test]
 async fn other_methods_on_the_callback_are_refused() {
     let (app, store, sender) = database_app();
-    let path = link(&app, &sender).await;
+    let (path, _) = link(&app, &sender).await;
     for method in [Method::POST, Method::PUT, Method::DELETE, Method::PATCH] {
         let request = Request::builder()
             .method(method.clone())

@@ -13,11 +13,10 @@ const NAME: &str = "__Host-hiteles.session-token";
 #[tokio::test]
 async fn sign_in_sets_a_host_prefixed_cookie_with_the_attributes_the_prefix_demands() {
     let (app, _, sender) = database_app();
-    let (csrf_cookie, token) = csrf_pair(&app).await;
-    request_link(&app, &csrf_cookie, &token, "a@example.com").await;
-    let response = send(&app, get_with(&last_link_path(&sender), "")).await;
+    let mut jar = Jar::new();
+    let response = sign_in_as(&app, &sender, &mut jar, "a@example.com").await;
 
-    let cookie = set_cookie(&response);
+    let cookie = set_cookie_named(&response, NAME).expect("session cookie");
     assert!(cookie.starts_with(&format!("{NAME}=")), "{cookie}");
     for attribute in ["Secure", "HttpOnly", "SameSite=Lax", "Path=/"] {
         assert!(cookie.contains(attribute), "{cookie}");
@@ -126,27 +125,20 @@ async fn custom_names_get_the_host_prefix_and_insecure_mode_gets_none() {
     };
 
     let app = build(false);
-    let (csrf_cookie, token) = csrf_pair(&app).await;
-    request_link(&app, &csrf_cookie, &token, "a@example.com").await;
-    let response = send(&app, get_with(&last_link_path(&sender), "")).await;
-    let cookie = set_cookie(&response);
-    assert!(cookie.starts_with("__Host-sid="), "{cookie}");
+    let mut jar = Jar::new();
+    let response = sign_in_as(&app, &sender, &mut jar, "a@example.com").await;
+    let cookie = set_cookie_named(&response, "__Host-sid").expect("session cookie");
     assert_eq!(
         text(send(&app, get_with("/me", &pair(&cookie))).await).await,
         "a@example.com"
     );
 
     let app = build(true);
+    let mut jar = Jar::new();
     let response = send(&app, get_with("/auth/csrf", "")).await;
-    let csrf_cookie = pair(&set_cookie(&response));
-    let token = json(response).await["csrfToken"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    request_link(&app, &csrf_cookie, &token, "b@example.com").await;
-    let response = send(&app, get_with(&last_link_path(&sender), "")).await;
-    let cookie = set_cookie(&response);
-    assert!(cookie.starts_with("sid="), "{cookie}");
+    jar.absorb(&response);
+    let response = sign_in_as(&app, &sender, &mut jar, "b@example.com").await;
+    let cookie = set_cookie_named(&response, "sid").expect("session cookie");
     assert!(!cookie.contains("Secure"), "{cookie}");
     assert_eq!(
         text(send(&app, get_with("/me", &pair(&cookie))).await).await,

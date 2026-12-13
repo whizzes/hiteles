@@ -188,14 +188,90 @@ pub fn last_link_path(sender: &RecordingSender) -> String {
         .to_owned()
 }
 
+/// A browser's cookies: enough of a jar to carry cookies between requests.
+#[derive(Debug, Default, Clone)]
+pub struct Jar(Vec<(String, String)>);
+
+impl Jar {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Stores what the response's `Set-Cookie` headers say, deleting expired cookies.
+    pub fn absorb(&mut self, response: &Response) {
+        for cookie in set_cookies(response) {
+            let (name, value) = pair(&cookie)
+                .split_once('=')
+                .map(|(n, v)| (n.to_owned(), v.to_owned()))
+                .unwrap();
+            self.0.retain(|(n, _)| *n != name);
+            if !cookie.contains("Max-Age=0") {
+                self.0.push((name, value));
+            }
+        }
+    }
+
+    /// The `Cookie` header value to send.
+    pub fn header(&self) -> String {
+        self.0
+            .iter()
+            .map(|(n, v)| format!("{n}={v}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    pub fn set(&mut self, name: &str, value: &str) {
+        self.0.retain(|(n, _)| n != name);
+        self.0.push((name.to_owned(), value.to_owned()));
+    }
+
+    pub fn remove(&mut self, name: &str) {
+        self.0.retain(|(n, _)| n != name);
+    }
+}
+
+pub const SESSION_COOKIE: &str = "__Host-hiteles.session-token";
+pub const LINK_COOKIE: &str = "__Host-hiteles.link-binding";
+pub const CSRF_COOKIE: &str = "__Host-hiteles.csrf-token";
+
+/// Asks `app` for a link for `email` as the browser `jar`, then follows the
+/// emailed link in the same browser. Returns the callback response; `jar` ends
+/// up holding what the browser would hold.
+pub async fn sign_in_as(
+    app: &Router,
+    sender: &RecordingSender,
+    jar: &mut Jar,
+    email: &str,
+) -> Response {
+    let response = send(app, get_with("/auth/csrf", &jar.header())).await;
+    jar.absorb(&response);
+    let token = json(response).await["csrfToken"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let response = request_link(app, &jar.header(), &token, email).await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    jar.absorb(&response);
+    let response = send(app, get_with(&last_link_path(sender), &jar.header())).await;
+    jar.absorb(&response);
+    response
+}
+
 /// Runs the whole magic-link flow for `email` as a fresh browser and returns the
 /// `name=value` session cookie it ends up with.
 pub async fn sign_in(app: &Router, sender: &RecordingSender, email: &str) -> String {
-    let (csrf_cookie, token) = csrf_pair(app).await;
-    let response = request_link(app, &csrf_cookie, &token, email).await;
-    assert_eq!(response.status(), axum::http::StatusCode::OK);
-    let path = last_link_path(sender);
-    let response = send(app, get_with(&path, "")).await;
+    let mut jar = Jar::new();
+    let response = sign_in_as(app, sender, &mut jar, email).await;
     assert_eq!(response.status(), axum::http::StatusCode::SEE_OTHER);
-    pair(&set_cookie(&response))
+    format!(
+        "{SESSION_COOKIE}={}",
+        jar.get(SESSION_COOKIE).expect("session cookie")
+    )
 }
