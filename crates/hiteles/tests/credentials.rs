@@ -275,7 +275,14 @@ async fn database_sign_in_creates_a_stored_session_for_the_stored_user() {
         panic!("expected database handle");
     };
     assert_eq!(session.user_id, "u1");
-    assert_eq!(store.sessions(), vec![session.clone()]);
+    // The store holds a hash of the client's token, not the token.
+    let stored = store.sessions();
+    assert_eq!(stored.len(), 1);
+    assert_ne!(stored[0].session_token, session.session_token);
+    assert_eq!(
+        (&stored[0].user_id, stored[0].expires),
+        (&session.user_id, session.expires)
+    );
     assert_eq!(session.expires, clock.now() + time::Duration::days(30));
 }
 

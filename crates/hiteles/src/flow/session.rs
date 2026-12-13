@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 
 use crate::auth::{Auth, Core};
 use crate::config::SessionStrategy;
-use crate::crypto::generate_session_token;
+use crate::crypto::{generate_session_token, hash_session_token};
 use crate::error::AuthError;
 use crate::events::{AuthEvents, SignOutEvent};
 use crate::hooks::{AuthHooks, SessionInfo, TokenTrigger};
@@ -24,7 +24,8 @@ pub enum SessionHandle {
         /// When it stops being valid.
         expires: OffsetDateTime,
     },
-    /// A stored session (database strategy); the client holds its `session_token`.
+    /// A stored session (database strategy). Its `session_token` is the raw
+    /// token the client holds; the store only has a keyed hash of it.
     Database(Session),
 }
 
@@ -220,6 +221,33 @@ impl<St: Sync> SessionMode<St> for Jwt {
     }
 }
 
+/// Looks `token` up under every configured secret, so sessions issued just
+/// before a secret rotation keep working. Returns the key the session is stored
+/// under, which is the hash of `token` and not `token` itself.
+async fn find_session<St: UserStore + SessionStore>(
+    store: &St,
+    core: &Core,
+    token: &str,
+) -> Result<Option<(String, Session, User)>, AuthError> {
+    for secret in &core.config.secrets {
+        let key = hash_session_token(secret, token);
+        if let Some((session, user)) = store
+            .get_session_and_user(&key)
+            .await
+            .map_err(AuthError::store)?
+        {
+            return Ok(Some((key, session, user)));
+        }
+    }
+    Ok(None)
+}
+
+/// What the client holds is the raw token; the store holds its hash.
+fn for_client(mut session: Session, raw_token: &str) -> Session {
+    session.session_token = raw_token.to_owned();
+    session
+}
+
 impl<St: UserStore + SessionStore> SessionMode<St> for Database {
     const STRATEGY: SessionStrategy = SessionStrategy::Database;
 
@@ -229,33 +257,28 @@ impl<St: UserStore + SessionStore> SessionMode<St> for Database {
         user: &User,
         _claims: Option<Claims>,
     ) -> Result<SessionHandle, AuthError> {
-        let session = store
+        let raw_token = generate_session_token();
+        let stored = store
             .create_session(Session {
-                session_token: generate_session_token(),
+                session_token: hash_session_token(core.config.primary_secret(), &raw_token),
                 user_id: user.id.clone(),
                 expires: core.config.now() + core.config.session_max_age,
             })
             .await
             .map_err(AuthError::store)?;
-        Ok(SessionHandle::Database(session))
+        Ok(SessionHandle::Database(for_client(stored, &raw_token)))
     }
 
     async fn lookup(store: &St, core: &Core, token: &str) -> Result<RawLookup, AuthError> {
-        let found = store
-            .get_session_and_user(token)
-            .await
-            .map_err(AuthError::store)?;
-        let Some((mut session, user)) = found else {
+        let Some((key, session, user)) = find_session(store, core, token).await? else {
             return Ok(RawLookup::Absent);
         };
+        let mut session = for_client(session, token);
 
         let now = core.config.now();
         if session.expires <= now {
             // Clean up inactive sessions as they are discovered.
-            store
-                .delete_session(token)
-                .await
-                .map_err(AuthError::store)?;
+            store.delete_session(&key).await.map_err(AuthError::store)?;
             return Ok(RawLookup::Absent);
         }
 
@@ -265,11 +288,11 @@ impl<St: UserStore + SessionStore> SessionMode<St> for Database {
         let renewed = due <= now;
         if renewed {
             let renewed = store
-                .update_session_expiry(token, now + max_age)
+                .update_session_expiry(&key, now + max_age)
                 .await
                 .map_err(AuthError::store)?;
             match renewed {
-                Some(updated) => session = updated,
+                Some(updated) => session = for_client(updated, token),
                 // Deleted between lookup and update: treat as gone.
                 None => return Ok(RawLookup::Absent),
             }
@@ -286,25 +309,24 @@ impl<St: UserStore + SessionStore> SessionMode<St> for Database {
     }
 
     async fn owner(store: &St, core: &Core, token: &str) -> Result<Option<String>, AuthError> {
-        let found = store
-            .get_session_and_user(token)
-            .await
-            .map_err(AuthError::store)?;
+        let found = find_session(store, core, token).await?;
         Ok(found
-            .filter(|(s, _)| s.expires > core.config.now())
-            .map(|(_, u)| u.id))
+            .filter(|(_, s, _)| s.expires > core.config.now())
+            .map(|(_, _, u)| u.id))
     }
 
     fn binding(_core: &Core, token: &str) -> Option<String> {
         Some(token.to_owned())
     }
 
-    async fn revoke(store: &St, _core: &Core, token: &str) -> Result<Option<String>, AuthError> {
-        Ok(store
-            .delete_session(token)
-            .await
-            .map_err(AuthError::store)?
-            .map(|s| s.user_id))
+    async fn revoke(store: &St, core: &Core, token: &str) -> Result<Option<String>, AuthError> {
+        for secret in &core.config.secrets {
+            let key = hash_session_token(secret, token);
+            if let Some(session) = store.delete_session(&key).await.map_err(AuthError::store)? {
+                return Ok(Some(session.user_id));
+            }
+        }
+        Ok(None)
     }
 }
 

@@ -643,7 +643,14 @@ async fn database_sign_in_stores_a_session() {
         panic!("expected database handle");
     };
     assert_eq!(session.user_id, out.user.id);
-    assert_eq!(f.store.sessions(), vec![session.clone()]);
+    let stored = f.store.sessions();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].user_id, session.user_id);
+    assert_eq!(stored[0].expires, session.expires);
+    assert_ne!(
+        stored[0].session_token, session.session_token,
+        "hashed at rest"
+    );
 }
 
 #[tokio::test]
