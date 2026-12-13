@@ -47,7 +47,13 @@ impl<A: SessionBackend> Hiteles<A> {
         self.finish(
             Router::new()
                 .route("/signin/email", post(request_link::<A>))
-                .route("/callback/email", get(verify_link::<A>)),
+                .route(
+                    "/callback/email",
+                    // `get` alone also answers HEAD with the GET handler, which
+                    // would spend the single-use token for whoever probes the
+                    // link (a scanner, a prefetcher, `curl -I`).
+                    get(verify_link::<A>).head(head_callback),
+                ),
         )
     }
 
@@ -230,6 +236,11 @@ async fn verify_link<A: MagicLinkBackend>(
         )
         .await;
     signed_in(&hiteles, &headers, outcome)
+}
+
+/// Answers HEAD on the callback without touching the token or any session.
+async fn head_callback() -> StatusCode {
+    StatusCode::OK
 }
 
 async fn credentials<A: CredentialsBackend>(
