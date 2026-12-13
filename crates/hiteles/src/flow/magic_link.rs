@@ -147,7 +147,9 @@ where
     ///
     /// # Errors
     /// - [`AuthError::InvalidEmail`] when the address does not pass normalization.
-    /// - [`AuthError::AccessDenied`] when the sign-in hook denies.
+    /// - [`AuthError::AccessDenied`] when the sign-in hook answers
+    ///   [`SignInDecision::Deny`]. Do not show this to the person asking: it
+    ///   tells them the address may not sign in. `hiteles-axum` hides it.
     /// - [`AuthError::Store`] / [`AuthError::Sender`] when storing or delivering fails.
     pub async fn request_magic_link(&self, email: &str) -> Result<MagicLinkOutcome, AuthError> {
         let config = &self.core.config;

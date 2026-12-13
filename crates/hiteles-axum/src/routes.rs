@@ -40,21 +40,42 @@ impl<A: SessionBackend> Hiteles<A> {
     }
 
     /// `POST /signin/email` and `GET /callback/email`.
+    ///
+    /// The request route never reveals whether an address may sign in: a hook
+    /// that answers [`SignInDecision::Deny`](hiteles::hooks::SignInDecision::Deny)
+    /// at the request step gets the same `200 {"ok":true}` as an accepted
+    /// request, with nothing sent. Mount only
+    /// [`magic_link_callback_routes`](Self::magic_link_callback_routes) if you
+    /// render your own request form or API.
     pub fn magic_link_routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S>
     where
         A: MagicLinkBackend,
     {
-        self.finish(
-            Router::new()
-                .route("/signin/email", post(request_link::<A>))
-                .route(
-                    "/callback/email",
-                    // `get` alone also answers HEAD with the GET handler, which
-                    // would spend the single-use token for whoever probes the
-                    // link (a scanner, a prefetcher, `curl -I`).
-                    get(verify_link::<A>).head(head_callback),
-                ),
-        )
+        self.magic_link_request_routes()
+            .merge(self.magic_link_callback_routes())
+    }
+
+    /// `POST /signin/email` alone.
+    pub fn magic_link_request_routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S>
+    where
+        A: MagicLinkBackend,
+    {
+        self.finish(Router::new().route("/signin/email", post(request_link::<A>)))
+    }
+
+    /// `GET /callback/email` alone, for applications that request links
+    /// themselves, through [`Auth::request_magic_link`](hiteles::auth::Auth).
+    pub fn magic_link_callback_routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S>
+    where
+        A: MagicLinkBackend,
+    {
+        self.finish(Router::new().route(
+            "/callback/email",
+            // `get` alone also answers HEAD with the GET handler, which would
+            // spend the single-use token for whoever probes the link (a
+            // scanner, a prefetcher, `curl -I`).
+            get(verify_link::<A>).head(head_callback),
+        ))
     }
 
     /// `POST /callback/credentials`. Rate-limit it: neither this crate nor the
@@ -198,6 +219,10 @@ fn signed_in<A: SessionBackend>(
     }
 }
 
+fn accepted() -> Response {
+    Json(json!({ "ok": true })).into_response()
+}
+
 async fn request_link<A: MagicLinkBackend>(
     State(hiteles): State<Hiteles<A>>,
     headers: HeaderMap,
@@ -208,8 +233,12 @@ async fn request_link<A: MagicLinkBackend>(
     };
     match hiteles.auth.request_magic_link(&email).await {
         // Says nothing about whether the address is known.
-        Ok(MagicLinkOutcome::Requested { .. }) => Json(json!({ "ok": true })).into_response(),
+        Ok(MagicLinkOutcome::Requested { .. }) => accepted(),
         Ok(MagicLinkOutcome::Redirect(to)) => go(&headers, &to),
+        // A hook's `Deny` is the obvious way to say "not you", and a 403 here
+        // against a 200 for everyone else would tell callers who may sign in.
+        // Answer it exactly like an accepted request; nothing was sent.
+        Err(AuthError::AccessDenied) => accepted(),
         Err(error) => error_response(error),
     }
 }
