@@ -33,7 +33,7 @@ struct Fixture<M, H = DefaultHooks> {
 
 fn config(clock: &FixedClock) -> AuthConfig {
     AuthConfig::builder()
-        .secret("s1")
+        .secret("s1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
         .clock(clock.clone())
         .build()
         .unwrap()
@@ -159,7 +159,10 @@ async fn only_the_hash_is_stored() {
     let stored = f.store.verification_tokens();
     assert_eq!(stored.len(), 1);
     assert_ne!(stored[0].token, raw);
-    assert_eq!(stored[0].token, hash_verification_token(b"s1", &raw));
+    assert_eq!(
+        stored[0].token,
+        hash_verification_token(b"s1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx", &raw)
+    );
     assert_eq!(stored[0].identifier, "a@example.com");
 }
 
@@ -175,7 +178,7 @@ async fn default_lifetime_is_24_hours_and_configurable() {
     let clock = FixedClock::epoch();
     let store = MemoryStore::new();
     let cfg = AuthConfig::builder()
-        .secret("s")
+        .secret("s-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
         .clock(clock.clone())
         .link_max_age(Duration::minutes(15))
         .build()
@@ -316,7 +319,7 @@ async fn custom_token_generator_and_normalizer_are_used() {
     let clock = FixedClock::epoch();
     let sender = RecordingSender::new();
     let cfg = AuthConfig::builder()
-        .secret("s")
+        .secret("s-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
         .clock(clock)
         .verification_token_generator(|| "fixed-token".to_string())
         .email_normalizer(|e| Ok(e.trim().to_uppercase()))
@@ -444,7 +447,7 @@ async fn link_issued_before_secret_rotation_still_verifies() {
     let clock = FixedClock::epoch();
     let (store, sender) = (MemoryStore::new(), RecordingSender::new());
     let old = AuthConfig::builder()
-        .secret("old")
+        .secret("old-xxxxxxxxxxxxxxxxxxxxxxxxxxxx")
         .clock(clock.clone())
         .build()
         .unwrap();
@@ -455,8 +458,8 @@ async fn link_issued_before_secret_rotation_still_verifies() {
         .unwrap();
 
     let rotated = AuthConfig::builder()
-        .secret("new")
-        .secret("old")
+        .secret("new-xxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        .secret("old-xxxxxxxxxxxxxxxxxxxxxxxxxxxx")
         .clock(clock)
         .build()
         .unwrap();

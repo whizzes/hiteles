@@ -21,6 +21,10 @@ pub enum SessionStrategy {
     Database,
 }
 
+/// Shortest secret [`AuthConfigBuilder::build`] accepts, in bytes. Matches the
+/// 256-bit output of the default HMAC-SHA-256 and HS256 signatures.
+pub const MIN_SECRET_LEN: usize = 32;
+
 /// Validated settings shared by all flows.
 #[derive(Clone)]
 pub struct AuthConfig {
@@ -104,6 +108,10 @@ pub struct AuthConfigBuilder {
 impl AuthConfigBuilder {
     /// Adds a secret. The first one added signs and hashes new values; all of
     /// them are accepted when verifying, which allows rotation.
+    ///
+    /// Every secret must be at least [`MIN_SECRET_LEN`] bytes of high-entropy
+    /// data, such as 32 random bytes from a CSPRNG. [`build`](Self::build)
+    /// rejects shorter ones.
     pub fn secret(mut self, secret: impl Into<Vec<u8>>) -> Self {
         self.secrets.push(secret.into());
         self
@@ -163,16 +171,18 @@ impl AuthConfigBuilder {
     /// Validates and builds the configuration.
     ///
     /// # Errors
-    /// [`AuthError::Configuration`] when there is no secret, a secret is empty,
-    /// or a duration is not positive.
+    /// [`AuthError::Configuration`] when there is no secret, a secret is shorter
+    /// than [`MIN_SECRET_LEN`] bytes, or a duration is not positive.
     pub fn build(self) -> Result<AuthConfig, AuthError> {
         if self.secrets.is_empty() {
             return Err(AuthError::Configuration(
                 "at least one secret is required".into(),
             ));
         }
-        if self.secrets.iter().any(Vec::is_empty) {
-            return Err(AuthError::Configuration("secrets must not be empty".into()));
+        if self.secrets.iter().any(|s| s.len() < MIN_SECRET_LEN) {
+            return Err(AuthError::Configuration(format!(
+                "secrets must be at least {MIN_SECRET_LEN} bytes"
+            )));
         }
         let session_max_age = self.session_max_age.unwrap_or(Duration::days(30));
         let session_update_age = self.session_update_age.unwrap_or(Duration::hours(24));

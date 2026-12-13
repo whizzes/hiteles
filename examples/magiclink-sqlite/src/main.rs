@@ -47,7 +47,7 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let db = std::env::var("HITELES_EXAMPLE_DB").unwrap_or_else(|_| "magiclink.db".into());
     let secret = std::env::var("HITELES_EXAMPLE_SECRET")
-        .unwrap_or_else(|_| "insecure-demo-secret-change-me".into());
+        .unwrap_or_else(|_| "insecure-demo-secret-change-me-0123456789".into());
     let config = AuthConfig::builder().secret(secret).build()?;
     let auth = Auth::new(config, SqliteStore::open(db)?)
         .database_sessions()

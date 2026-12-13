@@ -106,7 +106,7 @@ where
     /// #     async fn delete_user(&self, _: &str) -> Result<(), Infallible> { Ok(()) }
     /// # }
     /// # async fn demo() {
-    /// let config = AuthConfig::builder().secret("s").build().unwrap();
+    /// let config = AuthConfig::builder().secret("s-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx").build().unwrap();
     /// let auth = Auth::new(config, UsersOnly).with_magic_link(Sender, |_: &str, _: &str| String::new());
     /// let _ = auth.request_magic_link("a@example.com").await;
     /// # }
@@ -139,7 +139,7 @@ where
     /// #         -> Result<Option<VerificationToken>, Infallible> { Ok(None) }
     /// # }
     /// # async fn demo() {
-    /// let config = AuthConfig::builder().secret("s").build().unwrap();
+    /// let config = AuthConfig::builder().secret("s-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx").build().unwrap();
     /// let auth = Auth::new(config, UsersOnly).with_magic_link(Sender, |_: &str, _: &str| String::new());
     /// let _ = auth.request_magic_link("a@example.com").await;
     /// # }

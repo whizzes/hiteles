@@ -97,7 +97,7 @@ async fn signup(store: &SqliteStore, username: &str, password: &str) -> Result<(
 /// Login is hiteles: verify, authorize, open a stored session.
 async fn login(store: &SqliteStore, username: &str, password: &str) -> Result<(), Box<dyn Error>> {
     let secret = std::env::var("HITELES_EXAMPLE_SECRET")
-        .unwrap_or_else(|_| "insecure-demo-secret-change-me".into());
+        .unwrap_or_else(|_| "insecure-demo-secret-change-me-0123456789".into());
     let config = AuthConfig::builder().secret(secret).build()?;
 
     let auth = Auth::new(config, store.clone())
