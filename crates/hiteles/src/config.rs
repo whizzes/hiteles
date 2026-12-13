@@ -86,6 +86,16 @@ impl AuthConfig {
         })
     }
 
+    /// Canonicalizes `email` with the configured normalizer, the same one the
+    /// flows use. Integration layers use it to compare an address they were
+    /// given with the one a flow stored.
+    ///
+    /// # Errors
+    /// [`AuthError::InvalidEmail`] (or whatever a custom normalizer returns).
+    pub fn normalize_email(&self, email: &str) -> Result<String, AuthError> {
+        (self.normalize_email)(email)
+    }
+
     /// The current time according to the configured clock.
     pub fn now(&self) -> time::OffsetDateTime {
         self.clock.now()

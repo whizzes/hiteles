@@ -124,3 +124,20 @@ fn raw_bytes_work_as_secrets() {
             .is_err()
     );
 }
+
+#[test]
+fn normalize_email_uses_the_configured_normalizer() {
+    let default = AuthConfig::builder().secret(GOOD).build().unwrap();
+    assert_eq!(default.normalize_email(" A@B.test ").unwrap(), "a@b.test");
+    assert!(matches!(
+        default.normalize_email("a@b.test,c@d.test"),
+        Err(AuthError::InvalidEmail)
+    ));
+
+    let custom = AuthConfig::builder()
+        .secret(GOOD)
+        .email_normalizer(|e| Ok(format!("custom:{e}")))
+        .build()
+        .unwrap();
+    assert_eq!(custom.normalize_email("x").unwrap(), "custom:x");
+}

@@ -200,7 +200,7 @@ async fn sign_out<A: SessionBackend>(
     response
 }
 
-fn signed_in<A: SessionBackend>(
+fn signed_in_response<A: SessionBackend>(
     hiteles: &Hiteles<A>,
     headers: &HeaderMap,
     outcome: Result<SignInOutcome, AuthError>,
@@ -219,10 +219,6 @@ fn signed_in<A: SessionBackend>(
     }
 }
 
-fn accepted() -> Response {
-    Json(json!({ "ok": true })).into_response()
-}
-
 async fn request_link<A: MagicLinkBackend>(
     State(hiteles): State<Hiteles<A>>,
     headers: HeaderMap,
@@ -231,16 +227,28 @@ async fn request_link<A: MagicLinkBackend>(
     let Some(email) = fields(&headers, &body).and_then(|mut f| f.remove("email")) else {
         return error_response(AuthError::InvalidEmail);
     };
-    match hiteles.auth.request_magic_link(&email).await {
+    let identifier = match hiteles.auth.request_magic_link(&email).await {
         // Says nothing about whether the address is known.
-        Ok(MagicLinkOutcome::Requested { .. }) => accepted(),
-        Ok(MagicLinkOutcome::Redirect(to)) => go(&headers, &to),
+        Ok(MagicLinkOutcome::Requested { identifier, .. }) => identifier,
+        Ok(MagicLinkOutcome::Redirect(to)) => return go(&headers, &to),
         // A hook's `Deny` is the obvious way to say "not you", and a 403 here
         // against a 200 for everyone else would tell callers who may sign in.
         // Answer it exactly like an accepted request; nothing was sent.
-        Err(AuthError::AccessDenied) => accepted(),
-        Err(error) => error_response(error),
+        Err(AuthError::AccessDenied) => match hiteles.auth.config().normalize_email(&email) {
+            Ok(identifier) => identifier,
+            Err(error) => return error_response(error),
+        },
+        Err(error) => return error_response(error),
+    };
+    let mut response = Json(json!({ "ok": true })).into_response();
+    // Set for every accepted or silently refused request alike.
+    if hiteles.same_browser_links() {
+        response.headers_mut().append(
+            header::SET_COOKIE,
+            hiteles.link_binding_cookie(&headers, &identifier),
+        );
     }
+    response
 }
 
 async fn verify_link<A: MagicLinkBackend>(
@@ -255,6 +263,24 @@ async fn verify_link<A: MagicLinkBackend>(
     let Some(token) = query.get("token") else {
         return error_response(AuthError::InvalidVerificationToken { expired: false });
     };
+    // Login CSRF: a link only signs in the browser that asked for it. Checked
+    // before the token is touched, so a scanner or a victim who was sent
+    // someone else's link neither signs in nor spends it.
+    if hiteles.same_browser_links() {
+        let bound = query
+            .get("email")
+            .and_then(|e| hiteles.auth.config().normalize_email(e).ok())
+            .is_some_and(|identifier| hiteles.has_link_binding(&headers, &identifier));
+        if !bound {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": "open the link in the browser that asked for it"
+                })),
+            )
+                .into_response();
+        }
+    }
     let current = hiteles.session_token(&headers);
     let outcome = hiteles
         .auth
@@ -264,7 +290,14 @@ async fn verify_link<A: MagicLinkBackend>(
             current.as_deref(),
         )
         .await;
-    signed_in(&hiteles, &headers, outcome)
+    let signed_in = matches!(outcome, Ok(SignInOutcome::SignedIn(_)));
+    let mut response = signed_in_response(&hiteles, &headers, outcome);
+    if signed_in && hiteles.same_browser_links() {
+        response
+            .headers_mut()
+            .append(header::SET_COOKIE, hiteles.link_binding_removal_cookie());
+    }
+    response
 }
 
 /// Answers HEAD on the callback without touching the token or any session.
@@ -282,5 +315,5 @@ async fn credentials<A: CredentialsBackend>(
     };
     credentials.remove("csrfToken");
     let outcome = hiteles.auth.sign_in_with_credentials(credentials).await;
-    signed_in(&hiteles, &headers, outcome)
+    signed_in_response(&hiteles, &headers, outcome)
 }

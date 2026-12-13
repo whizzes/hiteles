@@ -149,12 +149,22 @@ async fn the_callback_can_be_mounted_without_the_request_route() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert!(sender.sent().is_empty());
 
-    // The application asks for links itself; the callback still signs in.
+    // The application asks for links itself. With no request route there is no
+    // binding cookie, so the same-browser check refuses the link ...
     hiteles
         .auth()
         .request_magic_link("a@example.com")
         .await
         .unwrap();
+    let response = send(&app, get_with(&last_link_path(&sender), "")).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(store.sessions().is_empty());
+
+    // ... unless the application opts out of it.
+    let hiteles = hiteles.allow_cross_browser_links();
+    let app: Router = Router::new()
+        .nest("/auth", hiteles.magic_link_callback_routes())
+        .with_state(State(hiteles));
     let response = send(&app, get_with(&last_link_path(&sender), "")).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_eq!(store.sessions().len(), 1);

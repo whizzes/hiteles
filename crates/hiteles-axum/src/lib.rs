@@ -62,12 +62,17 @@
 //! | `GET /csrf` | [`Hiteles::routes`] | returns `{"csrfToken"}`, sets the CSRF cookie |
 //! | `GET /session` | [`Hiteles::routes`] | returns the session, or `null` |
 //! | `POST /signout` | [`Hiteles::routes`] | ends the session, clears the cookie |
-//! | `POST /signin/email` | [`Hiteles::magic_link_routes`] | field `email`; sends a link |
-//! | `GET /callback/email` | [`Hiteles::magic_link_routes`] | verifies a link, signs in |
+//! | `POST /signin/email` | [`Hiteles::magic_link_routes`] | field `email`; sends a link, sets the link-binding cookie |
+//! | `GET /callback/email` | [`Hiteles::magic_link_routes`] | verifies a link opened in the same browser, signs in |
 //! | `POST /callback/credentials` | [`Hiteles::credentials_routes`] | signs in with the fields |
 //!
 //! Every `POST` needs a CSRF token: header `x-csrf-token`, or field `csrfToken`
 //! in a URL-encoded or JSON body. Protect your own routes with [`csrf`].
+//!
+//! A magic link only works in the browser that asked for it: the request sets a
+//! signed `__Host-` cookie and the callback refuses the link without it, before
+//! the token is touched. That stops login CSRF and link scanners. See
+//! [`Hiteles::allow_cross_browser_links`] to trade that away.
 //!
 //! Session cookies are not split into chunks: keep JWT claims small enough for
 //! the cookie to stay under the browser limit of about 4 KB.
@@ -98,6 +103,8 @@ struct Settings {
     secure_cookies: bool,
     session_cookie: String,
     csrf_cookie: String,
+    link_cookie: String,
+    same_browser_links: bool,
     signed_in_redirect: String,
     signed_out_redirect: String,
 }
@@ -121,6 +128,8 @@ impl<A: SessionBackend> Hiteles<A> {
                 secure_cookies: true,
                 session_cookie: "hiteles.session-token".into(),
                 csrf_cookie: "hiteles.csrf-token".into(),
+                link_cookie: "hiteles.link-binding".into(),
+                same_browser_links: true,
                 signed_in_redirect: "/".into(),
                 signed_out_redirect: "/".into(),
             }),
@@ -147,6 +156,28 @@ impl<A: SessionBackend> Hiteles<A> {
     /// is set, so pass the bare name.
     pub fn csrf_cookie_name(mut self, name: impl Into<String>) -> Self {
         Arc::make_mut(&mut self.settings).csrf_cookie = name.into();
+        self
+    }
+
+    /// Name of the cookie that ties a magic link to the browser that asked for
+    /// it. Defaults to `hiteles.link-binding`. The `__Host-` prefix is added
+    /// unless [`insecure_cookies`](Self::insecure_cookies) is set, so pass the
+    /// bare name.
+    pub fn link_cookie_name(mut self, name: impl Into<String>) -> Self {
+        Arc::make_mut(&mut self.settings).link_cookie = name.into();
+        self
+    }
+
+    /// Lets a magic link be opened in a browser other than the one that asked
+    /// for it, say the phone that reads the mail while the laptop asked.
+    ///
+    /// **This reopens login CSRF**: anyone who requests a link for their own
+    /// address can get a victim to open it and sign the victim in to the
+    /// attacker's account, and link scanners that fetch the URL spend the
+    /// token. By default the callback refuses a link unless the browser holds
+    /// the cookie set when the link was requested.
+    pub fn allow_cross_browser_links(mut self) -> Self {
+        Arc::make_mut(&mut self.settings).same_browser_links = false;
         self
     }
 

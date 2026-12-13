@@ -9,6 +9,9 @@ use time::OffsetDateTime;
 use crate::{Hiteles, SessionBackend};
 
 const CSRF_PURPOSE: &str = "hiteles-axum.csrf";
+const LINK_PURPOSE: &str = "hiteles-axum.link-binding";
+/// Links a browser may have in flight at once (typo, resend, second account).
+const MAX_BOUND_LINKS: usize = 4;
 
 /// A CSRF token for a form or script, with the cookie that backs it.
 #[derive(Debug, Clone)]
@@ -37,6 +40,14 @@ impl<A: SessionBackend> Hiteles<A> {
             format!("__Host-{}", self.settings.csrf_cookie)
         } else {
             self.settings.csrf_cookie.clone()
+        }
+    }
+
+    fn link_cookie_key(&self) -> String {
+        if self.settings.secure_cookies {
+            format!("__Host-{}", self.settings.link_cookie)
+        } else {
+            self.settings.link_cookie.clone()
         }
     }
 
@@ -84,6 +95,59 @@ impl<A: SessionBackend> Hiteles<A> {
             .config()
             .verify_signature(CSRF_PURPOSE, token, signature)
             .then(|| token.to_owned())
+    }
+
+    /// Whether links must be opened in the browser that requested them.
+    pub(crate) fn same_browser_links(&self) -> bool {
+        self.settings.same_browser_links
+    }
+
+    /// `Set-Cookie` binding links for `identifier` to this browser. Earlier
+    /// bindings in `request_headers` are kept, so a second request does not
+    /// invalidate the first link.
+    ///
+    /// The cookie holds only signatures of the normalized address, never the
+    /// address, so it says nothing about the account and is the same shape
+    /// whether or not the address may sign in.
+    pub(crate) fn link_binding_cookie(
+        &self,
+        request_headers: &HeaderMap,
+        identifier: &str,
+    ) -> HeaderValue {
+        let fresh = self.auth.config().sign(LINK_PURPOSE, identifier);
+        let mut signatures = vec![fresh];
+        for old in read(request_headers, &self.link_cookie_key())
+            .as_deref()
+            .unwrap_or_default()
+            .split('.')
+        {
+            if !old.is_empty() && !signatures.iter().any(|s| s == old) {
+                signatures.push(old.to_owned());
+            }
+        }
+        signatures.truncate(MAX_BOUND_LINKS);
+        let mut cookie = self.cookie(self.link_cookie_key(), signatures.join("."));
+        cookie.set_max_age(self.auth.config().link_max_age);
+        header_value(&cookie)
+    }
+
+    /// Whether this browser holds the binding for `identifier`.
+    pub(crate) fn has_link_binding(&self, request_headers: &HeaderMap, identifier: &str) -> bool {
+        let Some(value) = read(request_headers, &self.link_cookie_key()) else {
+            return false;
+        };
+        value.split('.').take(MAX_BOUND_LINKS).any(|sig| {
+            self.auth
+                .config()
+                .verify_signature(LINK_PURPOSE, identifier, sig)
+        })
+    }
+
+    pub(crate) fn link_binding_removal_cookie(&self) -> HeaderValue {
+        let mut cookie = self.cookie(self.link_cookie_key(), String::new());
+        cookie.set_max_age(time::Duration::ZERO);
+        cookie.set_expires(OffsetDateTime::UNIX_EPOCH);
+        header_value(&cookie)
     }
 
     /// The client's CSRF token, minting one (and its cookie) if needed. Use it
