@@ -32,5 +32,5 @@ testing = []
 
 [dev-dependencies]
 # Integration tests need the `testing` feature; enable it for the crate itself.
-hiteles = { workspace = true, features = ["testing"] }
+hiteles = { path = ".", features = ["testing"] }
 tokio.workspace = true

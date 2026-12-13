@@ -30,5 +30,5 @@ uuid = { version = "1.29.3", features = ["v4"] }
 argon2 = "0.6.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 
-hiteles = { path = "crates/hiteles", version = "0.1.0" }
-hiteles-axum = { path = "crates/hiteles-axum", version = "0.1.0" }
+hiteles = { path = "crates/hiteles", version = "0.2.0" }
+hiteles-axum = { path = "crates/hiteles-axum", version = "0.2.0" }
